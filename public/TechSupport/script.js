@@ -7,12 +7,13 @@ let pendingAfterAuth = null;
 const supportThemeButton = document.getElementById('themeToggle');
 const supportThemeFavicon = document.getElementById('siteFavicon');
 function applySupportTheme(theme) {
-    const isDark = theme === 'dark';
+    const isDark = theme === 'dark';    const activeThemeLabel = isDark ? 'ТЁМНАЯ' : 'СВЕТЛАЯ';
     document.body.classList.toggle('dark-theme', isDark);
     if (supportThemeButton) {
         supportThemeButton.setAttribute('aria-pressed', String(isDark));
-        supportThemeButton.setAttribute('aria-label', isDark ? '\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0441\u0432\u0435\u0442\u043b\u0443\u044e \u0442\u0435\u043c\u0443' : '\u0412\u043a\u043b\u044e\u0447\u0438\u0442\u044c \u0442\u0451\u043c\u043d\u0443\u044e \u0442\u0435\u043c\u0443');
-        supportThemeButton.innerHTML = `<i class="fas fa-${isDark ? 'sun' : 'moon'}" aria-hidden="true"></i><span>${isDark ? '\u0421\u0412\u0415\u0422\u041b\u0410\u042f' : '\u0422\u0401\u041c\u041d\u0410\u042f'}</span>`;
+        supportThemeButton.setAttribute('aria-label', 'Тема: ' + activeThemeLabel);
+        supportThemeButton.title = 'Тема: ' + activeThemeLabel;
+        supportThemeButton.innerHTML = `<i class="fas fa-${isDark ? 'moon' : 'sun'}" aria-hidden="true"></i><span>${activeThemeLabel}</span>`;
     }
     const faviconHref = isDark ? supportThemeFavicon?.dataset.darkHref : supportThemeFavicon?.dataset.lightHref;
     if (faviconHref) supportThemeFavicon.href = faviconHref;
@@ -253,7 +254,7 @@ function showHeroSection() {
 function showChatInterface() {
     if (!isLoggedIn) {
         pendingAfterAuth = 'chat';
-        showNotification('??????? ????? ???????? ? ?????');
+        showNotification('Войдите, чтобы написать в чат');
         showModal('loginModal');
         return;
     }
@@ -308,10 +309,10 @@ async function loadQuickActions() {
 async function loadFaq() {
     if (!faqGrid) return;
     const fallbackFaq = [
-        { question: '\u041a\u0430\u043a \u0432\u044b\u0431\u0440\u0430\u0442\u044c \u043f\u0435\u0440\u0432\u044b\u0439 \u0434\u0438\u0441\u0442\u0440\u0438\u0431\u0443\u0442\u0438\u0432?', answer: '\u041e\u0442\u0442\u043e\u043b\u043a\u043d\u0438\u0442\u0435\u0441\u044c \u043e\u0442 \u0441\u0432\u043e\u0438\u0445 \u0437\u0430\u0434\u0430\u0447. Ubuntu \u0438 Linux Mint \u043f\u043e\u0434\u043e\u0439\u0434\u0443\u0442 \u0434\u043b\u044f \u043f\u0435\u0440\u0432\u043e\u0433\u043e \u0437\u043d\u0430\u043a\u043e\u043c\u0441\u0442\u0432\u0430, Debian \u2014 \u0434\u043b\u044f \u0441\u0442\u0430\u0431\u0438\u043b\u044c\u043d\u043e\u0439 \u043e\u0441\u043d\u043e\u0432\u044b. \u0421\u0440\u0430\u0432\u043d\u0438\u0442\u0435 \u0438\u0445 \u0432 \u043a\u0430\u0442\u0430\u043b\u043e\u0433\u0435 Distro.space.' },
-        { question: '\u041c\u043e\u0436\u043d\u043e \u043b\u0438 \u043f\u043e\u043f\u0440\u043e\u0431\u043e\u0432\u0430\u0442\u044c Linux \u0431\u0435\u0437 \u0443\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0438?', answer: '\u0414\u0430. \u041c\u043d\u043e\u0433\u0438\u0435 \u0434\u0438\u0441\u0442\u0440\u0438\u0431\u0443\u0442\u0438\u0432\u044b \u0437\u0430\u0433\u0440\u0443\u0436\u0430\u044e\u0442\u0441\u044f \u0432 Live-\u0440\u0435\u0436\u0438\u043c \u0441 USB-\u043d\u043e\u0441\u0438\u0442\u0435\u043b\u044f. \u041f\u0440\u043e\u0432\u0435\u0440\u044c\u0442\u0435 \u0441\u043e\u0432\u043c\u0435\u0441\u0442\u0438\u043c\u043e\u0441\u0442\u044c \u043e\u0431\u043e\u0440\u0443\u0434\u043e\u0432\u0430\u043d\u0438\u044f \u0438 \u0441\u0434\u0435\u043b\u0430\u0439\u0442\u0435 \u0440\u0435\u0437\u0435\u0440\u0432\u043d\u0443\u044e \u043a\u043e\u043f\u0438\u044e \u0432\u0430\u0436\u043d\u044b\u0445 \u0434\u0430\u043d\u043d\u044b\u0445.' },
-        { question: '\u041f\u043e\u0434\u043e\u0439\u0434\u0451\u0442 \u043b\u0438 Kali Linux \u0434\u043b\u044f \u043e\u0431\u044b\u0447\u043d\u043e\u0433\u043e \u0438\u0441\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u043d\u0438\u044f?', answer: 'Kali \u0441\u043e\u0437\u0434\u0430\u043d \u0434\u043b\u044f \u0430\u0443\u0434\u0438\u0442\u0430 \u0431\u0435\u0437\u043e\u043f\u0430\u0441\u043d\u043e\u0441\u0442\u0438 \u0438 \u043d\u0435 \u044f\u0432\u043b\u044f\u0435\u0442\u0441\u044f \u0443\u0434\u043e\u0431\u043d\u044b\u043c \u0432\u044b\u0431\u043e\u0440\u043e\u043c \u0434\u043b\u044f \u043f\u0435\u0440\u0432\u043e\u0433\u043e Linux. \u0414\u043b\u044f \u043f\u043e\u0432\u0441\u0435\u0434\u043d\u0435\u0432\u043d\u043e\u0439 \u0440\u0430\u0431\u043e\u0442\u044b \u043b\u0443\u0447\u0448\u0435 \u0432\u0437\u044f\u0442\u044c \u0443\u043d\u0438\u0432\u0435\u0440\u0441\u0430\u043b\u044c\u043d\u044b\u0439 \u0434\u0438\u0441\u0442\u0440\u0438\u0431\u0443\u0442\u0438\u0432. \u0418\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439\u0442\u0435 \u0438\u043d\u0441\u0442\u0440\u0443\u043c\u0435\u043d\u0442\u044b \u0430\u0443\u0434\u0438\u0442\u0430 \u0442\u043e\u043b\u044c\u043a\u043e \u0441 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043d\u0438\u044f.' },
-        { question: '\u0413\u0434\u0435 \u0431\u0435\u0437\u043e\u043f\u0430\u0441\u043d\u043e \u0441\u043a\u0430\u0447\u0430\u0442\u044c \u043e\u0431\u0440\u0430\u0437 Linux?', answer: '\u041e\u0442\u043a\u0440\u043e\u0439\u0442\u0435 \u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u044b\u0439 \u0441\u0430\u0439\u0442 \u0432\u044b\u0431\u0440\u0430\u043d\u043d\u043e\u0433\u043e \u043f\u0440\u043e\u0435\u043a\u0442\u0430 \u0447\u0435\u0440\u0435\u0437 \u043a\u0430\u0442\u0430\u043b\u043e\u0433 Distro.space. \u0418\u0437\u0431\u0435\u0433\u0430\u0439\u0442\u0435 \u0437\u0435\u0440\u043a\u0430\u043b \u0438 \u043d\u0435\u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u044b\u0445 \u0438\u0441\u0442\u043e\u0447\u043d\u0438\u043a\u043e\u0432.' }
+        { question: 'Как выбрать первый дистрибутив?', answer: 'Оттолкнитесь от своих задач. Ubuntu и Linux Mint подойдут для первого знакомства, Debian — для стабильной основы. Сравните их в каталоге Distro.space.' },
+        { question: 'Можно ли попробовать Linux без установки?', answer: 'Да. Многие дистрибутивы загружаются в Live-режим с USB-носителя. Проверьте совместимость оборудования и сделайте резервную копию важных данных.' },
+        { question: 'Подойдёт ли Kali Linux для обычного использования?', answer: 'Kali создан для аудита безопасности и не является удобным выбором для первого Linux. Для повседневной работы лучше взять универсальный дистрибутив. Используйте инструменты аудита только с разрешения.' },
+        { question: 'Где безопасно скачать образ Linux?', answer: 'Откройте официальный сайт выбранного проекта через каталог Distro.space. Избегайте зеркал и неофициальных источников.' }
     ];
     let data = await fetchAPI('/src/controlls/php/api.php?route=knowledge_base');
     if (!Array.isArray(data) || data.length === 0) data = fallbackFaq;
@@ -331,7 +332,7 @@ async function loadFaq() {
 
 async function sendMessage() {
     if (!isLoggedIn) {
-        showNotification('\u0412\u043e\u0439\u0434\u0438\u0442\u0435, \u0447\u0442\u043e\u0431\u044b \u043e\u0442\u043f\u0440\u0430\u0432\u0438\u0442\u044c \u0441\u043e\u043e\u0431\u0449\u0435\u043d\u0438\u0435');
+        showNotification('Войдите, чтобы отправить сообщение');
         showModal('loginModal');
         return;
     }
@@ -348,10 +349,10 @@ async function sendMessage() {
         });
         const reply = response && response.success
             ? response.bot_response
-            : '\u041f\u0440\u043e\u0438\u0437\u043e\u0448\u043b\u0430 \u043e\u0448\u0438\u0431\u043a\u0430. \u041f\u043e\u043f\u0440\u043e\u0431\u0443\u0439\u0442\u0435 \u043f\u043e\u0437\u0436\u0435.';
+            : 'Произошла ошибка. Попробуйте позже.';
         await addBotMessage(reply, typingMessage);
     } catch (error) {
-        await addBotMessage('\u041e\u0448\u0438\u0431\u043a\u0430 \u0441\u043e\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u044f \u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u043e\u043c.', typingMessage);
+        await addBotMessage('Ошибка соединения с сервером.', typingMessage);
     } finally {
         if (sendMsgBtn) sendMsgBtn.disabled = false;
     }
@@ -371,7 +372,7 @@ function addUserMessage(text) {
 function addTypingIndicator() {
     const msgDiv = document.createElement('div');
     msgDiv.className = 'message bot-message bot-typing';
-    msgDiv.innerHTML = '<div class="avatar"><i class="fas fa-robot" aria-hidden="true"></i></div><div class="bubble typing-bubble" role="status" aria-label="\u0411\u043e\u0442 \u043f\u0435\u0447\u0430\u0442\u0430\u0435\u0442"><span class="typing-dots"><i></i><i></i><i></i></span><span>BOT TYPING</span></div>';
+    msgDiv.innerHTML = '<div class="avatar"><i class="fas fa-robot" aria-hidden="true"></i></div><div class="bubble typing-bubble" role="status" aria-label="Бот печатает"><span class="typing-dots"><i></i><i></i><i></i></span><span>BOT TYPING</span></div>';
     messagesList.appendChild(msgDiv);
     messagesList.scrollTop = messagesList.scrollHeight;
     return msgDiv;

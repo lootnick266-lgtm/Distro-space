@@ -1,29 +1,53 @@
 const burger = document.querySelector('.burger');
 const headerNav = document.querySelector('.header-nav');
+const headerContainer = burger?.closest('.header-container');
 
-if (burger && headerNav) {
-  burger.addEventListener('click', (e) => {
-    e.stopPropagation();
-    headerNav.classList.toggle('active');
+function setMobileMenuOpen(isOpen) {
+  if (!burger || !headerNav || !headerContainer) return;
+  headerNav.classList.toggle('active', isOpen);
+  burger.classList.toggle('active', isOpen);
+  headerContainer.classList.toggle('menu-open', isOpen);
+  burger.setAttribute('aria-expanded', String(isOpen));
+  burger.setAttribute('aria-label', isOpen ? 'Закрыть меню' : 'Открыть меню');
+}
+
+if (burger && headerNav && headerContainer) {
+  burger.setAttribute('aria-controls', 'primary-navigation');
+  headerNav.id = 'primary-navigation';
+  burger.setAttribute('aria-expanded', 'false');
+
+  burger.addEventListener('click', () => {
+    setMobileMenuOpen(!headerNav.classList.contains('active'));
   });
 
   document.addEventListener('click', (event) => {
-    if (headerNav.classList.contains('active') && 
-        !headerNav.contains(event.target) && 
-        !burger.contains(event.target)) {
-      headerNav.classList.remove('active');
+    if (headerNav.classList.contains('active') && !headerContainer.contains(event.target)) {
+      setMobileMenuOpen(false);
     }
+  });
+
+  headerNav.addEventListener('click', (event) => {
+    const link = event.target.closest('a');
+    if (link && !link.classList.contains('dropdown-toggle')) {
+      setMobileMenuOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && headerNav.classList.contains('active')) {
+      setMobileMenuOpen(false);
+      burger.focus();
+    }
+  });
+
+  window.matchMedia('(min-width: 781px)').addEventListener('change', (event) => {
+    if (event.matches) setMobileMenuOpen(false);
   });
 }
 
 const logoImg = document.querySelector('.header-logo-img');
 const faviconLink = document.getElementById('siteFavicon');
-if (logoImg && headerNav) {
-  logoImg.addEventListener('click', (e) => {
-    e.stopPropagation();
-    headerNav.classList.toggle('active');
-  });
-}
+const themeToggleButtons = document.querySelectorAll('[data-theme-toggle]');
 
 const body = document.body;
 
@@ -35,6 +59,16 @@ function applyTheme(theme) {
   const faviconSource = isDark ? faviconLink?.dataset.darkHref : faviconLink?.dataset.lightHref;
   if (logoSource) logoImg.src = logoSource;
   if (faviconSource) faviconLink.href = faviconSource;
+
+  const activeThemeLabel = isDark ? 'ТЁМНАЯ' : 'СВЕТЛАЯ';
+  const accessibleThemeLabel = 'Тема: ' + activeThemeLabel;
+  themeToggleButtons.forEach((button) => {
+    const label = button.querySelector('.theme-toggle-label');
+    if (label) label.textContent = activeThemeLabel;
+    button.setAttribute('aria-pressed', String(isDark));
+    button.setAttribute('aria-label', accessibleThemeLabel);
+    button.title = accessibleThemeLabel;
+  });
 
   localStorage.setItem('theme', isDark ? 'dark' : 'light');
 }
@@ -58,11 +92,9 @@ if (savedTheme === 'dark') {
   else applyTheme('light');
 }
 
-const dropdownThemeToggle = document.getElementById('dropdownThemeToggle');
-if (dropdownThemeToggle) {
-  dropdownThemeToggle.addEventListener('click', (e) => {
-    e.preventDefault();
-    toggleTheme();
+if (themeToggleButtons.length) {
+  themeToggleButtons.forEach((button) => {
+    button.addEventListener('click', toggleTheme);
   });
 }
 
@@ -169,15 +201,6 @@ if (accordionHeaders.length) {
   });
 }
 
-const dropdownToggle = document.querySelector('.dropdown-toggle');
-if (dropdownToggle) {
-  dropdownToggle.addEventListener('click', (e) => {
-    if (window.matchMedia('(max-width: 768px)').matches) {
-      e.preventDefault();
-      dropdownToggle.closest('.dropdown')?.classList.toggle('active');
-    }
-  });
-}
 const loginTab = document.querySelector('.auth-tab[data-tab="login"]');
 const registerTab = document.querySelector('.auth-tab[data-tab="register"]');
 const loginForm = document.getElementById('loginForm');
@@ -614,7 +637,10 @@ function showSuccess(message) {
   let login = document.getElementById('loginBtn');
   if (!login) { login = document.createElement('button'); login.id = 'loginBtn'; login.className = 'button'; actions.prepend(login); }
   let loggedIn = false;
-  login.textContent = labels.login;
+  if (!login.querySelector('.login-icon')) login.insertAdjacentHTML('afterbegin', '<svg class="login-icon" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d="M14 4h5v16h-5"/><path d="M3 12h12m-4-4 4 4-4 4"/></svg>');
+  let loginLabel = login.querySelector('.login-label');
+  if (!loginLabel) { loginLabel = document.createElement('span'); loginLabel.className = 'login-label'; login.appendChild(loginLabel); }
+  loginLabel.textContent = labels.login;
   login.onclick = () => window.location.assign(loggedIn ? '/TechSupport/' : '/auth.html');
   const logout = document.createElement('button'); logout.type = 'button'; logout.className = 'button';
   logout.textContent = labels.logout; logout.hidden = true; actions.appendChild(logout);
@@ -629,7 +655,7 @@ function showSuccess(message) {
       const response = await fetch(api + 'session_check.php', { credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok) throw new Error(labels.error);
       const session = await response.json(); loggedIn = !!session.logged_in;
-      login.textContent = loggedIn ? 'Аккаунт: ' + session.user_name : labels.login;
+      loginLabel.textContent = loggedIn ? 'Аккаунт: ' + session.user_name : labels.login;
       login.classList.toggle('account-active', loggedIn);
       login.setAttribute('aria-label', login.textContent);
       logout.hidden = !loggedIn;

@@ -1021,7 +1021,7 @@ body.dark-theme .hero-section::after { mix-blend-mode: screen; }
     .logo { font-size: 1.08rem; }
     .auth-buttons { gap: 5px; }
     .btn-outline, .theme-toggle { min-height: 36px; padding: 7px 9px; font-size: .64rem; }
-    .theme-toggle span { display: none; }
+    .theme-toggle span { display: inline; white-space: nowrap; }
     .main-nav ul { justify-content: flex-start; gap: 18px; overflow-x: auto; padding: 7px 0 5px; white-space: nowrap; }
     .hero-section { min-height: 480px; align-items: flex-end; padding: 60px 0 42px; background-position: center, 68% top; background-size: cover, auto 64%; }
     .hero-section .container { padding-top: 110px; }

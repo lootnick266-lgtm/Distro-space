@@ -8,13 +8,14 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="icon" id="siteFavicon" href="/assets/images/site-logo-light.jpg" data-light-href="/assets/images/site-logo-light.jpg" data-dark-href="/assets/images/site-logo-dark.jpg" type="image/jpeg" />
-    <link rel="stylesheet" href="css/style1.css?v=site-pages-8" />
+    <link rel="stylesheet" href="css/style1.css?v=site-pages-15" />
     <title>Distro.space — выбери свой Linux</title>
   </head>
   <body class="home-page">
     <header class="header home-header">
       <div class="container header-container">
         <a class="header-logo" href="/indexbase.html" aria-label="Distro.space — главная"><span class="header-logo-mark"><img src="/assets/images/site-logo-light.jpg" data-light-src="/assets/images/site-logo-light.jpg" data-dark-src="/assets/images/site-logo-dark.jpg" alt="Distro.space" class="header-logo-img" width="50" height="50" /></span><span class="header-company-name">Distro<span class="brand-dot">.</span>space</span></a>
+        <button class="theme-toggle" type="button" data-theme-toggle aria-label="Тема: СВЕТЛАЯ" aria-pressed="false" title="Тема: СВЕТЛАЯ"><span class="theme-toggle-icons" aria-hidden="true"><svg class="theme-icon-sun" viewBox="0 0 24 24" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg><svg class="theme-icon-moon" viewBox="0 0 24 24" focusable="false"><path d="M20.2 15.5A8.5 8.5 0 0 1 8.5 3.8 8.5 8.5 0 1 0 20.2 15.5Z"/></svg></span><span class="theme-toggle-label">СВЕТЛАЯ</span></button>
         <button class="burger" type="button" aria-label="Открыть меню"><span class="burger-line"></span><span class="burger-line"></span><span class="burger-line"></span></button>
         <nav class="header-nav" aria-label="Основная навигация">
           <ul class="header-nav-list">
@@ -22,10 +23,7 @@
               <a href="/indexbase.html" aria-current="page">Главная</a>
             </li>
             <li class="headernav-item">
-              <a href="#distros">Дистрибутивы</a>
-            </li>
-            <li class="headernav-item">
-              <a href="#how-it-works">Как выбрать</a>
+              <a href="/catalog.html">Дистрибутивы</a>
             </li>
             <li class="headernav-item">
               <a href="contacts.html">Контакты</a>
@@ -33,24 +31,10 @@
             <li class="headernav-item">
               <a href="/TechSupport/">Техподдержка</a>
             </li>
-            <li class="headernav-item dropdown">
-              <a href="#menu" class="dropdown-toggle" aria-haspopup="true">Ещё <span aria-hidden="true">⌄</span></a>
-              <ul class="dropdown-menu">
-                <li>
-                  <a href="auth.html">Вход и регистрация</a>
-                </li>
-                <li>
-                  <a href="#theme" id="dropdownThemeToggle">Сменить тему</a>
-                </li>
-                <li>
-                  <a href="catalog.html">Полный каталог</a>
-                </li>
-              </ul>
-            </li>
           </ul>
         </nav>
         <div class="header-actions">
-          <button class="header-button button" id="loginBtn" type="button">Вход</button>
+          <button class="header-button button" id="loginBtn" type="button"><svg class="login-icon" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d="M14 4h5v16h-5"/><path d="M3 12h12m-4-4 4 4-4 4"/></svg><span class="login-label">Вход</span></button>
           <!-- <button class="header-feedback-btn button" type="button">Обратная связь</button> -->
         </div>
       </div>
@@ -85,7 +69,6 @@
               <p class="section-kicker">01 / КАТАЛОГ</p>
               <h2>С чего начнём?</h2>
             </div>
-            <p class="section-intro">Шесть разных подходов к Linux. Открой карточку, чтобы посмотреть подробности и официальный источник.</p>
           </div>
           <div class="home-distro-grid">
             <article class="home-distro-card">
@@ -253,6 +236,6 @@
         </form>
       </div>
     </div>
-    <script src="/js/script1.js?v=ui-responsive-4"></script>
+    <script src="/js/script1.js?v=ui-responsive-11"></script>
   </body>
 </html>
