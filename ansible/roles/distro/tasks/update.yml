@@ -18,6 +18,25 @@
     - name: Build and publish the versioned release on the VPS
       ansible.builtin.import_tasks: images.yml
 
+    - name: Read Telegram credential fingerprint only, never Secret data
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'secret', 'telegrambot-secret', '--ignore-not-found', '-o', 'jsonpath={.metadata.annotations.telegramCredentialsHash}'] }}"
+      register: distro_existing_telegram_credentials_hash
+      changed_when: false
+      no_log: true
+      when: distro_telegram_enabled
+
+    - name: Compare desired Telegram credentials using a one-way fingerprint
+      ansible.builtin.set_fact:
+        distro_telegram_credentials_changed: >-
+          {{
+            (distro_existing_telegram_credentials_hash.stdout | default('') | trim) != '' and
+            (distro_existing_telegram_credentials_hash.stdout | default('') | trim) !=
+            ([distro_telegram_bot_token, distro_telegram_chat_id] | to_json | hash('sha256'))
+          }}
+      no_log: true
+      when: distro_telegram_enabled
+
     - name: Apply registry and optional Telegram credentials, leaving database credentials intact
       ansible.builtin.command:
         argv: "{{ distro_kubectl + ['apply', '-f', '-'] }}"
@@ -26,14 +45,6 @@
       changed_when: "'created' in distro_update_app_credentials.stdout or 'configured' in distro_update_app_credentials.stdout"
       no_log: true
       diff: false
-
-    - name: Record whether Telegram credentials changed without exposing their values
-      ansible.builtin.set_fact:
-        distro_telegram_credentials_changed: >-
-          {{
-            'secret/telegrambot-secret configured' in distro_update_app_credentials.stdout or
-            'secret/telegrambot-secret created' in distro_update_app_credentials.stdout
-          }}
 
     - name: Update only Alertmanager routing, leaving Grafana and exporter passwords intact
       ansible.builtin.command:
