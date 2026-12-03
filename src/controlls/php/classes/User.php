@@ -87,7 +87,10 @@ class User extends BaseModel {
             $_SESSION['user_role'] = $user['role'];
 
             $logger = new Logger();
-            $logger->log($user['id'], 'login', 'Пользователь вошел в систему');
+            $loginLogged = $logger->log($user['id'], 'login', 'Пользователь вошел в систему');
+            if ($loginLogged && $user['role'] === 'admin') {
+                $this->notifyAdminLogin($user);
+            }
 
             return ['success' => true, 'user' => [
                 'id' => (int)$user['id'],
@@ -100,6 +103,39 @@ class User extends BaseModel {
         return ['success' => false, 'message' => 'Неверный email или пароль'];
     }
 
+    private function notifyAdminLogin(array $user) {
+        $payload = json_encode(
+            [
+                'user_id' => (int)$user['id'],
+                'user_name' => (string)$user['name'],
+            ],
+            JSON_INVALID_UTF8_SUBSTITUTE
+        );
+        if (!is_string($payload)) {
+            error_log('Admin login notification payload encoding failed.');
+            return;
+        }
+
+        $context = stream_context_create([
+            'http' => [
+                'method' => 'POST',
+                'header' => "Content-Type: application/json\r\n",
+                'content' => $payload,
+                'timeout' => 1.0,
+                'ignore_errors' => true,
+            ],
+        ]);
+        $response = @file_get_contents(
+            'http://telegrambot.distro-space.svc.cluster.local:8080/admin-login',
+            false,
+            $context
+        );
+        $statusLine = $http_response_header[0] ?? '';
+        if ($response === false || !preg_match('/\s2\d\d\s/', $statusLine)) {
+            error_log('Admin login notification delivery failed.');
+        }
+    }
+
     public function logout() {
         session_destroy();
         return ['success' => true];

@@ -32,6 +32,7 @@ func main() {
 	log.Println("Telegram alert bot server starting")
 
 	http.HandleFunc("/webhook", webhookHandler)
+	http.HandleFunc("/admin-login", adminLoginHandler)
 	server := &http.Server{Addr: ":8080", ReadHeaderTimeout: 5 * time.Second}
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Print("Telegram bot server failed to start")
@@ -163,6 +164,39 @@ func notificationMessages(payload AlertmanagerWebhook) []string {
 		}
 	}
 	return messages
+}
+
+type adminLoginEvent struct {
+	UserID   int    `json:"user_id"`
+	UserName string `json:"user_name"`
+}
+
+func adminLoginHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Only POST allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	var event adminLoginEvent
+	if err := decoder.Decode(&event); err != nil || event.UserID <= 0 {
+		http.Error(w, "Invalid login event", http.StatusBadRequest)
+		return
+	}
+	userName := strings.Join(strings.Fields(event.UserName), " ")
+	if userName == "" || len([]rune(userName)) > 100 {
+		http.Error(w, "Invalid login event", http.StatusBadRequest)
+		return
+	}
+	message := fmt.Sprintf("Успешный вход в админ-панель\nПользователь: %s (ID %d)\nВремя: %s UTC",
+		userName, event.UserID, time.Now().UTC().Format("2006-01-02 15:04:05"))
+	if err := sendNotification(message); err != nil {
+		log.Print("Telegram admin login notification delivery failed")
+		http.Error(w, "Notification delivery failed", http.StatusBadGateway)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func webhookHandler(w http.ResponseWriter, r *http.Request) {
