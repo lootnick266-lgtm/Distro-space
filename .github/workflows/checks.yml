@@ -54,6 +54,32 @@ jobs:
       - name: Run the same checks as locally
         run: bash scripts/check.sh
 
+  security:
+    name: Semgrep and Checkov
+    if: github.event_name != 'workflow_dispatch' || inputs.vps_host == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/requirements-security.txt
+      - name: Install pinned security scanners
+        run: python3 -m pip install -r scripts/requirements-security.txt
+      - name: Scan active application code with Semgrep
+        run: semgrep scan --config p/security-audit --metrics=off src Alerts public/Distro-space public/TechSupport
+      - name: Scan Kubernetes manifests with Checkov
+        run: checkov --directory k3s --framework kubernetes --skip-path 'k3s/base/secret.yaml' --compact --skip-download --soft-fail
+      - name: Scan Ansible playbooks and role tasks with Checkov
+        run: |
+          checkov --file ansible/site.yml --file ansible/deploy.yml --file ansible/harden.yml --file ansible/validate.yml --framework ansible --compact --skip-download --soft-fail
+          checkov --directory ansible/roles/distro/tasks --framework ansible --compact --skip-download --soft-fail
 
   connectivity:
     name: GitHub runner to VPS (read-only)
@@ -116,9 +142,10 @@ jobs:
 
   deploy:
     name: Update managed VPS with Ansible
-    needs: checks
+    needs: [checks, security]
     if: >-
       needs.checks.result == 'success' &&
+      needs.security.result == 'success' &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
       github.event.deleted != true

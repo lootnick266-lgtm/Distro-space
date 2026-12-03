@@ -2,7 +2,9 @@
 
 ## GitHub Actions
 
-Workflow Checks выполняет проверки проекта на push и pull request. В него входят проверки скриптов, поиск известных секретов в отслеживаемых файлах, YAML/Kustomize, PHP, Go, Prometheus и Ansible.
+Workflow Checks выполняет проверки проекта на push и pull request. Помимо обычных тестов, отдельный job security запускает Semgrep с community-набором security-audit по активному PHP/JavaScript/Go-коду, а Checkov — по Kubernetes-манифестам и Ansible playbooks/задачам роли. Локальный inventory и Kubernetes Secret-манифест не входят в область Checkov. Версии CLI закреплены в scripts/requirements-security.txt, а pip-кэш job привязан к этому файлу.
+
+Первый запуск сканеров служит базовой линией: найденные правила показываются в Actions, но пока не блокируют deploy. Ошибка установки или запуска сканера блокирует security job и deploy. После разбора существующих находок можно отдельно включить блокировку по выбранным правилам.
 
 После успешной проверки push в основную ветку workflow может перейти к job Deploy. Для commit только с README и docs/ шаги развёртывания пропускаются. Если GitHub API не может определить изменённые файлы, workflow безопасно продолжает Deploy, чтобы не потерять реальное изменение. Запуски продакшен-деплоя выполняются последовательно.
 
