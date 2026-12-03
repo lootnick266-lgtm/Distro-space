@@ -21,6 +21,8 @@
 
 </div>
 
+Полное описание проекта по слоям и взаимодействию инструментов — [Wiki проекта](docs/wiki/README.md).
+
 ## О проекте
 
 В проекте есть два веб-раздела и инфраструктура для их запуска.
@@ -28,7 +30,7 @@
 - **Distro-space** — главная страница с каталогом дистрибутивов, модальными окнами и встроенным плеером. Файл: [public/Distro-space/indexbase.html](public/Distro-space/indexbase.html).
 - **TechSupport** — вход, форма поддержки и чат-бот, который подбирает ответы по ключевым словам из базы знаний. Файл: [public/TechSupport/index.html](public/TechSupport/index.html).
 - **Админ-панель** — просмотр обращений и управление правилами базы знаний.
-- **Telegram alert bot** — отдельный Go-сервис, который принимает уведомления Alertmanager и пересылает их в Telegram. Это бот мониторинга, он не обслуживает чат на сайте.
+- **Telegram alert bot** — отдельный Go-сервис, который пересылает уведомления Alertmanager и сообщает в Telegram об успешном входе администратора. Чат на сайте он не обслуживает.
 
 У веб-части общая PHP/MySQL-сессия. Основная версия проекта находится в ветке `main` и развёрнута в k3s. Старые файлы Docker Compose и ветка `distro-space-docker` сохранены как материалы раннего MVP; текущий VPS через Compose не запускается.
 
@@ -80,9 +82,9 @@ bash scripts/check.sh --only ansible
 
 ### Обновить текущую версию на VPS
 
-После push в `main` GitHub Actions запускает `Checks`. Если workflow завершился успешно, автоматически запускается `Deploy`. Ручной `kubectl apply` для обычного обновления не нужен.
+После push в `main` workflow `Checks` запускает проверки. Если проверки прошли и commit меняет файлы проекта, в том же workflow запускается job `Deploy`. Коммиты только с README или `docs/` пропускают деплой. Ручной `kubectl apply` для обычного обновления не нужен.
 
-Для Deploy в настройках репозитория должны быть заданы переменные `VPS_HOST` и `SITE_HOST` (а `VPS_USER` можно не задавать — по умолчанию используется `root`) и секреты `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `GHCR_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Сами значения секретов в README или исходники не добавляются.
+Для Deploy в настройках репозитория должны быть заданы переменные `VPS_HOST`, `SITE_HOST`, `CLOUDFLARE_ZONE_ID` (а `VPS_USER` можно не задавать — по умолчанию используется `root`) и секреты `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `GHCR_TOKEN`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `CLOUDFLARE_API_TOKEN`. Сами значения секретов в README или исходники не добавляются.
 
 Deploy собирает версионированные образы из очищенного build context, публикует их в приватный GHCR и обновляет существующие ресурсы k3s через Ansible. Он не очищает и не пересоздаёт БД. Подробнее — в разделе [GitHub Actions и автодеплой](#github-actions-и-автодеплой).
 
@@ -148,11 +150,11 @@ erDiagram
         string storageClass "local-path"
     }
     IMAGE {
-        string release "локальный тег или тег git-SHA"
+        string release "локальный тег или src-<content fingerprint>"
     }
 ~~~
 
-В локальных манифестах и на VPS могут использоваться разные имена образов: локальная VM работает с подготовленными локальными образами, а Deploy собирает для VPS образы с тегом конкретного commit SHA.
+В локальных манифестах и на VPS могут использоваться разные имена образов: локальная VM работает с подготовленными локальными образами, а Deploy собирает и публикует для VPS образы с тегом на основе fingerprint исходников.
 
 ## Мониторинг
 
@@ -177,7 +179,7 @@ Prometheus собирает метрики кластера и приложен�
 
 Бот при старте отправляет **«Бот запущен!»**. Алерты и сообщения о восстановлении отправляются на русском. Сейчас настроены правила для недоступности сайта и MySQL, проблем целей мониторинга, остановки контейнера и частых перезапусков.
 
-Alertmanager вызывает внутренний webhook бота по адресу `telegrambot.distro-space.svc.cluster.local:8080`. Бот отправляет сообщения через Telegram Bot API по HTTPS. Секреты токена и ID чата передаются через GitHub Secrets и Kubernetes Secret.
+Alertmanager вызывает внутренний webhook бота на порту 8080. После успешного входа администратора PHP отправляет боту событие через endpoint `/admin-login`; бот пересылает его в Telegram. Для обоих типов сообщений бот использует Telegram Bot API по HTTPS. Токен и ID чата передаются через GitHub Secrets и Kubernetes Secret.
 
 Локальные Go-тесты:
 
@@ -200,6 +202,7 @@ NetworkPolicy в `distro-space` по умолчанию закрывают вх�
 | `monitoring` / MySQL Exporter | `distro-space` / MySQL | 3306 |
 | `monitoring` / Blackbox Exporter | `distro-space` / MySQL | 3306 |
 | `monitoring` / Alertmanager | `distro-space` / Telegram bot | 8080 |
+| `distro-space` / PHP-FPM | `distro-space` / Telegram bot | 8080 |
 | `distro-space` / все поды | CoreDNS в `kube-system` | 53, TCP и UDP |
 
 Telegram bot может отправлять HTTPS-запросы на публичные IPv4-адреса по TCP 443; локальные, частные и служебные диапазоны исключены. NetworkPolicy не фильтрует это соединение по доменному имени Telegram и не задаёт отдельные разрешения IPv6.
@@ -317,11 +320,11 @@ Terraform-конфигурации в репозитории пока нет. Т
 
 ## GitHub Actions и автодеплой
 
-Workflow `Checks` проверяет каждый push и pull request. `Deploy` запускается после успешного `Checks`, только для push в `main`, и пропускает старый commit, если в ветке уже появился более новый.
+Workflow `Checks` проверяет каждый push и pull request. В том же workflow job `Deploy` запускается после успешных проверок только для актуального commit в `main`; если commit меняет только README или `docs/`, деплой пропускается.
 
 На время запуска GitHub Actions хранит SSH-данные и Telegram/GHCR credentials во временных файлах с ограниченными правами и удаляет их после выполнения. Build context для образов собирается по allowlist: локальные `config.php`, `.env`, Vault и дампы БД в него не попадают.
 
-Deploy собирает приватные образы с тегом вида `git-<commit SHA>` на VPS, отправляет их в GHCR и применяет приложение и мониторинг через Ansible. При повторном запуске того же commit данные MySQL не очищаются. Плейбук не меняет системный SSH-доступ и не выполняет миграцию БД.
+Deploy на VPS собирает приватные образы из очищенного build context, присваивает им теги вида `src-<content fingerprint>` и отправляет их в GHCR. Затем Ansible обновляет приложение и мониторинг. Повторный запуск того же commit не очищает данные MySQL; плейбук не меняет системный SSH-доступ и не выполняет миграцию БД.
 
 Для Deploy нужны переменные репозитория:
 
@@ -330,6 +333,7 @@ Deploy собирает приватные образы с тегом вида `
 | `VPS_HOST` | Публичный адрес VPS |
 | `VPS_USER` | SSH-пользователь; по умолчанию `root` |
 | `SITE_HOST` | Домен сайта; если не задан, используется адрес VPS |
+| `CLOUDFLARE_ZONE_ID` | Zone ID зоны Cloudflare, используемой для правил доступа Grafana |
 
 И секреты:
 
@@ -340,6 +344,7 @@ Deploy собирает приватные образы с тегом вида `
 | `GHCR_TOKEN` | Доступ к приватным пакетам и публикация образов |
 | `TELEGRAM_BOT_TOKEN` | Токен Telegram alert bot |
 | `TELEGRAM_CHAT_ID` | Чат, куда отправляются уведомления |
+| `CLOUDFLARE_API_TOKEN` | Доступ GitHub Actions к API Cloudflare для правил доступа Grafana |
 
 Значения секретов хранятся в настройках GitHub и сюда не копируются.
 
@@ -349,7 +354,7 @@ Deploy собирает приватные образы с тегом вида `
 
 ~~~mermaid
 flowchart TD
-    CHECKS["GitHub Actions: Checks"] -->|успешный push в main| DEPLOY["GitHub Actions: Deploy"]
+    CHECKS["GitHub Actions: workflow Checks"] -->|успешные проверки и актуальный push в main| DEPLOY["Job Deploy в том же workflow"]
     DEPLOY --> UPDATE["ansible/deploy.yml — update-only"]
     UPDATE --> PREFLIGHT["Проверка управляемого VPS и входных параметров"]
     UPDATE --> IMAGES["Buildah: сборка и публикация образов в GHCR"]
