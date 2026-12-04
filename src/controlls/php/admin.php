@@ -2,6 +2,7 @@
 //   1. Административная панель (только логика)
 
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/csrf.php';
 require_once __DIR__ . '/classes/Database.php';
 
 $user = new User();
@@ -30,9 +31,11 @@ $logger = new Logger();
 
 $message = '';
 $error = '';
+$csrfToken = csrfToken();
 
 // Обработка POST запросов
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    requireCsrfToken();
     switch ($_POST['action']) {
         case 'update_status':
             $result = $support->updateStatus(
@@ -120,7 +123,7 @@ $stats = [
             <div class="auth-buttons admin-account">
                 <span class="admin-identity"><span class="admin-signal">ADMIN</span><span><?php echo htmlspecialchars($_SESSION['user_name']); ?></span></span>
                 <button id="themeToggle" class="theme-toggle" type="button" aria-pressed="false" aria-label="Переключить тему"><i class="fas fa-moon" aria-hidden="true"></i><span>ТЕМА</span></button>
-                <button onclick="window.location.href='auth.php?action=logout'" class="btn-outline">Выйти</button>
+                <form action="auth.php?action=logout" method="POST" style="display:inline"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>"><button type="submit" class="btn-outline">Выйти</button></form>
             </div>
         </div>
     </header>
@@ -219,7 +222,7 @@ $stats = [
                                 <?php echo $req['created_at']; ?>
                             </td>
                             <td>
-                                <form method="POST" style="display:inline-block;">
+                                <form method="POST" style="display:inline-block;"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="request_id" value="<?php echo $req['id']; ?>">
                                     <select name="status" onchange="this.form.submit()">
                                         <option value="new" <?php echo $req['status']==='new' ? 'selected' : '' ; ?>
@@ -243,7 +246,7 @@ $stats = [
             <!-- Вкладка: База знаний -->
             <div id="tab-knowledge" class="tab-content">
                 <h2>База знаний бота</h2>
-                <form method="POST" class="admin-rule-form">
+                <form method="POST" class="admin-rule-form"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                     <h3>Добавить новое правило</h3>
                     <div class="form-group"><label>Ключевые слова (через запятую)</label><input type="text"
                             name="keywords" required></div>
@@ -280,7 +283,7 @@ $stats = [
                                 <?php echo htmlspecialchars(substr($rule['answer_text'], 0, 60)); ?>...
                             </td>
                             <td>
-                                <form method="POST" style="display:inline;">
+                                <form method="POST" style="display:inline;"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="rule_id" value="<?php echo $rule['id']; ?>">
                                     <input type="hidden" name="action" value="delete_rule">
                                     <button type="submit" class="btn-small"
@@ -343,7 +346,7 @@ $stats = [
                     <div class="export-card">
                         <h3><i class="fas fa-upload"></i> Импорт из CSV</h3>
                         <p>Загрузить CSV-файл с заявками</p>
-                        <form action="import_csv.php" method="POST" enctype="multipart/form-data">
+                        <form action="import_csv.php" method="POST" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="file" name="csv_file" accept=".csv" required>
                             <button type="submit" class="btn-primary">Импортировать</button>
                         </form>
@@ -352,7 +355,7 @@ $stats = [
                     <div class="export-card">
                         <h3><i class="fas fa-database"></i> Бэкап базы данных</h3>
                         <p>Создать резервную копию БД</p>
-                        <a href="backup_db.php" class="btn-primary">Создать бэкап</a>
+                        <form action="backup_db.php" method="POST"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>"><button type="submit" class="btn-primary">Создать бэкап</button></form>
                     </div>
                 </div>
             </div>

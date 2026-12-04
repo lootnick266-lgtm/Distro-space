@@ -596,18 +596,30 @@ function showSuccess(message) {
 
 (() => {
   const api = '/src/controlls/php/';
+  let csrfToken = '';
   const labels = {
     login: 'Вход',
     logout: 'Выйти',
     error: 'Ошибка связи с сервером'
   };
+  async function getCsrfToken() {
+    const response = await fetch(api + 'session_check.php', { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) throw new Error(labels.error);
+    const session = await response.json();
+    csrfToken = typeof session.csrf_token === 'string' ? session.csrf_token : '';
+    if (!csrfToken) throw new Error(labels.error);
+    return csrfToken;
+  }
   async function request(action, data = {}) {
+    const token = await getCsrfToken();
     const response = await fetch(api + 'auth.php?action=' + action, {
       method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token }, body: JSON.stringify(data)
     });
     let result;
     try { result = await response.json(); } catch (_) { throw new Error(labels.error); }
+    if (typeof result.csrf_token === 'string') csrfToken = result.csrf_token;
+    else if (action === 'logout') csrfToken = '';
     if (!response.ok || !result.success) throw new Error(result.message || labels.error);
     return result;
   }
@@ -654,7 +666,7 @@ function showSuccess(message) {
     try {
       const response = await fetch(api + 'session_check.php', { credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok) throw new Error(labels.error);
-      const session = await response.json(); loggedIn = !!session.logged_in;
+      const session = await response.json(); csrfToken = session.csrf_token || ''; loggedIn = !!session.logged_in;
       loginLabel.textContent = loggedIn ? 'Аккаунт: ' + session.user_name : labels.login;
       login.classList.toggle('account-active', loggedIn);
       login.setAttribute('aria-label', login.textContent);

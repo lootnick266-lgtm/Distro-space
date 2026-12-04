@@ -2,6 +2,7 @@
 // Часть 1. REST API для работы с заявками и чатом
 
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/csrf.php';
 require_once __DIR__ . '/classes/ChatBot.php';
 
 header('Content-Type: application/json');
@@ -40,6 +41,10 @@ if (!isset($_SESSION['user_id'])) {
     http_response_code(401);
     echo json_encode(['error' => 'Не авторизован']);
     exit;
+}
+
+if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+    requireCsrfToken();
 }
 
 $user = new User();

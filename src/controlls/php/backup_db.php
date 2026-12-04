@@ -1,11 +1,18 @@
 <?php
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/csrf.php';
 
 $user = new User();
 if (!$user->isLoggedIn() || !$user->isAdmin()) {
     http_response_code(403);
     exit('Доступ запрещён');
 }
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    header('Allow: POST');
+    exit;
+}
+requireCsrfToken();
 session_write_close();
 ini_set('display_errors', '0');
 

@@ -1,6 +1,7 @@
 <?php
 //   1. Дашборд со статистикой и графиками
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/csrf.php';
 require_once __DIR__ . '/classes/Database.php';
 
 $user = new User();
@@ -8,8 +9,13 @@ if (!$user->isLoggedIn()) {
     header('Location: /');
     exit;
 }
+if (!$user->isAdmin()) {
+    http_response_code(403);
+    exit;
+}
 
-$isAdmin = $user->isAdmin();
+$isAdmin = true;
+$csrfToken = csrfToken();
 
 // Получение статистики
 $support = new SupportRequest();
@@ -94,7 +100,7 @@ foreach ($userActivity as $name => $count) {
             </nav>
             <div class="auth-buttons">
                 <span class="user-greeting"><?php echo htmlspecialchars($_SESSION['user_name']); ?></span>
-                <button onclick="window.location.href='auth.php?action=logout'" class="btn-outline">Выйти</button>
+                <form action="auth.php?action=logout" method="POST" style="display:inline"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>"><button type="submit" class="btn-outline">Выйти</button></form>
             </div>
         </div>
     </header>
@@ -141,10 +147,10 @@ foreach ($userActivity as $name => $count) {
     new Chart(ctx1, {
         type: 'line',
         data: {
-            labels: <?php echo json_encode($dialogDates); ?>,
+            labels: <?php echo json_encode($dialogDates, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
             datasets: [{
                 label: 'Количество диалогов',
-                data: <?php echo json_encode($dialogCounts); ?>,
+                data: <?php echo json_encode($dialogCounts, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
                 borderColor: '#2c7da0',
                 backgroundColor: 'rgba(44,125,160,0.1)',
                 tension: 0.3,
@@ -170,10 +176,10 @@ foreach ($userActivity as $name => $count) {
     new Chart(ctx2, {
         type: 'bar',
         data: {
-            labels: <?php echo json_encode($topUsersNames); ?>,
+            labels: <?php echo json_encode($topUsersNames, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
             datasets: [{
                 label: 'Количество заявок',
-                data: <?php echo json_encode($topUsersCounts); ?>,
+                data: <?php echo json_encode($topUsersCounts, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
                 backgroundColor: '#2c7da0',
                 borderRadius: 8
             }]

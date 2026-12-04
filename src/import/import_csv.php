@@ -2,13 +2,21 @@
 //   1. Импорт заявок из CSV
 
 require_once 'config.php';
+require_once __DIR__ . '/../controlls/php/csrf.php';
 
 $user = new User();
 if (!$user->isLoggedIn() || !$user->isAdmin()) {
     die('Доступ запрещён');
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['csv_file'])) {
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    header('Allow: POST');
+    exit;
+}
+requireCsrfToken();
+
+if (isset($_FILES['csv_file'])) {
     $file = $_FILES['csv_file']['tmp_name'];
     
     if (($handle = fopen($file, 'r')) !== false) {

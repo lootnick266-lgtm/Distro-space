@@ -2,6 +2,7 @@
 let isLoggedIn = false;
 let currentUser = null;
 let pendingAfterAuth = null;
+let csrfToken = '';
 
 // Share the Distro.space light/dark preference across pages.
 const supportThemeButton = document.getElementById('themeToggle');
@@ -91,14 +92,31 @@ function escapeHtml(str) {
 }
 
 //   3. API вызовы
+async function getCsrfToken() {
+    const response = await fetch('/src/controlls/php/session_check.php', {
+        credentials: 'same-origin',
+        cache: 'no-store'
+    });
+    if (!response.ok) throw new Error('Unable to get CSRF token');
+    const session = await response.json();
+    csrfToken = typeof session.csrf_token === 'string' ? session.csrf_token : '';
+    if (!csrfToken) throw new Error('CSRF token is unavailable');
+    return csrfToken;
+}
+
 async function fetchAPI(url, options = {}) {
     try {
+        const method = (options.method || 'GET').toUpperCase();
+        const headers = {
+            'Content-Type': 'application/json',
+            ...(options.headers || {})
+        };
+        if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+            headers['X-CSRF-Token'] = await getCsrfToken();
+        }
         const response = await fetch(url, {
             ...options,
-            headers: {
-                'Content-Type': 'application/json',
-                ...(options.headers || {})
-            },
+            headers,
             credentials: 'same-origin'
         });
         
@@ -108,7 +126,9 @@ async function fetchAPI(url, options = {}) {
         
         const text = await response.text();
         try {
-            return JSON.parse(text);
+            const result = JSON.parse(text);
+            if (typeof result?.csrf_token === 'string') csrfToken = result.csrf_token;
+            return result;
         } catch (e) {
             console.error('Ответ не JSON:', text.substring(0, 200));
             throw new Error('Неверный формат ответа');
@@ -130,6 +150,7 @@ async function checkSession() {
             return;
         }
         const result = await response.json();
+        csrfToken = typeof result.csrf_token === 'string' ? result.csrf_token : csrfToken;
         console.log('Результат проверки сессии:', result);
         
         if (result.logged_in) {
@@ -221,6 +242,7 @@ function updateUIAfterLogin() {
 function logout() {
     fetchAPI('/src/controlls/php/auth.php?action=logout', { method: 'POST' })
         .then(() => {
+            csrfToken = '';
             isLoggedIn = false;
             currentUser = null;
             loginBtn.classList.remove('hidden');
