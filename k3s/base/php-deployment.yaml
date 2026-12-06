@@ -23,6 +23,10 @@ spec:
             - php
             - -r
             - |
+              if (!class_exists(Redis::class)) {
+                  fwrite(STDERR, "PHP Redis extension unavailable\n");
+                  exit(1);
+              }
               $deadline = microtime(true) + 120;
               do {
                   try {
