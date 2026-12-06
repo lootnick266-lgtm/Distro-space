@@ -5,6 +5,8 @@ resources:
   - namespace.yaml
   - mysql-service.yaml
   - mysql-statefulset.yaml
+  - redis-service.yaml
+  - redis-statefulset.yaml
   - nginx-deployment.yaml
   - nginx-service.yaml
   - php-deployment.yaml

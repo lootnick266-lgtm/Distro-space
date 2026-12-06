@@ -28,6 +28,12 @@ patches:
             imagePullSecrets:
               - name: registry-credentials
 {% endif %}
+{% if name == 'php' %}
+            initContainers:
+              - name: wait-for-redis
+                image: {{ image | to_json }}
+                imagePullPolicy: IfNotPresent
+{% endif %}
             containers:
               - name: {{ name }}
                 image: {{ image | to_json }}

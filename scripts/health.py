@@ -171,7 +171,8 @@ def run_checks(args):
         check(namespace + ' pods', lambda ns=namespace: pods_ready(cluster.get('pods', ns)['items']))
         check(namespace + ' controllers', lambda ns=namespace: workloads_ready(
             cluster.get('deployments,statefulsets,daemonsets', ns)['items']))
-    expected_workloads = [('deployment', 'nginx'), ('deployment', 'php'), ('statefulset', 'db')]
+    expected_workloads = [('deployment', 'nginx'), ('deployment', 'php'), ('statefulset', 'db'),
+                          ('statefulset', 'redis')]
     if not args.skip_telegrambot:
         expected_workloads.append(('deployment', 'telegrambot'))
     for kind, name in expected_workloads:

@@ -34,6 +34,7 @@ http {
   listen 443;
   listen 9000;
   listen 3306;
+  listen 6379;
   listen 8080;
   return 200 "fixture";
  }
@@ -44,6 +45,7 @@ FIXTURES = {
     'nginx': ('app', {'app': 'nginx'}),
     'php': ('app', {'app': 'php'}),
     'db': ('app', {'app': 'db'}),
+    'redis': ('app', {'app': 'redis'}),
     'telegrambot': ('app', {'app': 'telegrambot'}),
     'unknown': ('app', {'app': 'unknown'}),
     'traefik': ('ingress', {'app.kubernetes.io/name': 'traefik'}),
@@ -60,16 +62,20 @@ CASES = [
     ('blackbox', 'nginx', 80, True),
     ('nginx', 'php', 9000, True),
     ('php', 'db', 3306, True),
+    ('php', 'redis', 6379, True),
     ('mysql-exporter', 'db', 3306, True),
     ('blackbox', 'db', 3306, True),
     ('alertmanager', 'telegrambot', 8080, True),
     ('nginx', 'db', 3306, False),
+    ('nginx', 'redis', 6379, False),
+    ('redis', 'db', 3306, False),
     ('nginx', 'php', 8080, False),
     ('php', 'nginx', 80, False),
     ('php', 'telegrambot', 8080, False),
     ('db', 'nginx-exporter', 80, False),
     ('telegrambot', 'nginx-exporter', 443, False),
     ('unknown', 'db', 3306, False),
+    ('unknown', 'redis', 6379, False),
     ('unknown', 'nginx', 80, False),
     ('blackbox', 'php', 9000, False),
     ('alertmanager', 'nginx', 80, False),

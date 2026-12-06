@@ -114,7 +114,7 @@ $stats = [
             <nav class="main-nav">
                 <ul>
                     <li><a href="/">Главная</a></li>
-                    <li><a href="/#chatLink">Чат с ботом</a></li>
+                    <li><a href="/TechSupport/">Чат с ботом</a></li>
                     <li><a href="/#faqLink">FAQ</a></li>
                     <li><a href="dashboard.php">Дашборд</a></li>
                     <li><a href="admin.php" style="color:#2c7da0; font-weight:bold;">Админ-панель</a></li>

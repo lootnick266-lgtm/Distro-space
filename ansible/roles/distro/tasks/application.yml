@@ -68,6 +68,11 @@
     argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/db', '--timeout=300s'] }}"
   changed_when: false
 
+- name: Wait for Redis session store
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/redis', '--timeout=300s'] }}"
+  changed_when: false
+
 - name: Restore a provided database snapshot before final availability checks
   ansible.builtin.import_tasks: migration.yml
 

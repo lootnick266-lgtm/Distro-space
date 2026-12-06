@@ -15,6 +15,27 @@ spec:
       labels:
         app: php
     spec:
+      initContainers:
+        - name: wait-for-redis
+          image: distro-php:1.1
+          imagePullPolicy: Never
+          command:
+            - php
+            - -r
+            - |
+              $deadline = microtime(true) + 120;
+              do {
+                  try {
+                      $redis = new Redis();
+                      if ($redis->connect('redis', 6379, 1.0) && $redis->ping()) {
+                          exit(0);
+                      }
+                  } catch (Throwable $e) {
+                  }
+                  usleep(250000);
+              } while (microtime(true) < $deadline);
+              fwrite(STDERR, "Redis session backend unavailable\n");
+              exit(1);
       containers:
         - name: php
           image: distro-php:1.1

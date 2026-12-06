@@ -32,7 +32,7 @@
 - **Админ-панель** — просмотр обращений и управление правилами базы знаний.
 - **Telegram alert bot** — отдельный Go-сервис, который пересылает уведомления Alertmanager и сообщает в Telegram об успешном входе администратора. Чат на сайте он не обслуживает.
 
-У веб-части общая PHP/MySQL-сессия. Основная версия проекта находится в ветке `main` и развёрнута в k3s. Старые файлы Docker Compose и ветка `distro-space-docker` сохранены как материалы раннего MVP; текущий VPS через Compose не запускается.
+PHP хранит серверные сессии в Redis, а данные сайта — в MySQL. Основная версия проекта находится в ветке `main` и развёрнута в k3s. Старые файлы Docker Compose и ветка `distro-space-docker` сохранены как материалы раннего MVP; текущий VPS через Compose не запускается.
 
 Публичная версия: [https://distro-space.xyz](https://distro-space.xyz).
 
@@ -45,6 +45,7 @@
 | Веб-сервер | Nginx |
 | Backend | PHP-FPM и Go |
 | База данных | MySQL 8 |
+| Хранилище PHP-сессий | Redis |
 | Оркестрация | k3s |
 | Метрики и дашборды | Prometheus, Grafana |
 | Оповещения | Alertmanager и Telegram alert bot |
@@ -122,17 +123,17 @@ erDiagram
         int telegrambotReplicas "1"
     }
     STATEFULSET {
-        string name "db"
-        int replicas "1"
+        string names "db, redis"
+        int replicas "1 each"
     }
     POD {
-        string names "nginx, php, telegrambot, db-0"
+        string names "nginx, php, telegrambot, db-0, redis-0"
     }
     CONTAINER {
-        string names "nginx, php-fpm, telegrambot, mysql"
+        string names "nginx, php-fpm, telegrambot, mysql, redis"
     }
     SERVICE {
-        string names "nginx, php, db, telegrambot"
+        string names "nginx, php, db, redis, telegrambot"
         string type "ClusterIP"
     }
     INGRESS {
@@ -145,8 +146,8 @@ erDiagram
         string names "mysql credentials, telegram bot credentials"
     }
     PVC {
-        string name "db-data-db-0"
-        string size "5Gi"
+        string names "db-data-db-0, redis-data-redis-0"
+        string size "5Gi MySQL, 1Gi Redis"
         string storageClass "local-path"
     }
     IMAGE {
@@ -199,6 +200,7 @@ NetworkPolicy в `distro-space` по умолчанию закрывают вх�
 | `monitoring` / Blackbox Exporter | `distro-space` / Nginx | 80 |
 | `distro-space` / Nginx | `distro-space` / PHP-FPM | 9000 |
 | `distro-space` / PHP-FPM | `distro-space` / MySQL | 3306 |
+| `distro-space` / PHP-FPM | `distro-space` / Redis | 6379 |
 | `monitoring` / MySQL Exporter | `distro-space` / MySQL | 3306 |
 | `monitoring` / Blackbox Exporter | `distro-space` / MySQL | 3306 |
 | `monitoring` / Alertmanager | `distro-space` / Telegram bot | 8080 |
