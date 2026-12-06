@@ -19,6 +19,12 @@ spec:
         - name: wait-for-redis
           image: distro-php:1.1
           imagePullPolicy: Never
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-secret
+                  key: REDIS_PASSWORD
           command:
             - php
             - -r

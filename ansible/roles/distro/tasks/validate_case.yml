@@ -42,6 +42,22 @@
   loop_control:
     label: "{{ item.metadata.name }}"
 
+- name: Ensure Deployment selectors match pod template labels
+  ansible.builtin.assert:
+    that:
+      - item.spec.template.metadata.labels is mapping
+      - item.spec.selector.matchLabels | dict2items | difference(item.spec.template.metadata.labels | dict2items) | length == 0
+  loop: "{{ distro_validation_resources | selectattr('kind', 'equalto', 'Deployment') | list }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+
+- name: Ensure Redis credentials reach the PHP init and runtime containers
+  ansible.builtin.assert:
+    that:
+      - "((distro_validation_resources | selectattr('kind', 'equalto', 'Deployment') | selectattr('metadata.name', 'equalto', 'php') | first).spec.template.spec.initContainers | selectattr('name', 'equalto', 'wait-for-redis') | first).env | selectattr('name', 'equalto', 'REDIS_PASSWORD') | map(attribute='valueFrom.secretKeyRef.name') | first == 'redis-secret'"
+      - "((distro_validation_resources | selectattr('kind', 'equalto', 'Deployment') | selectattr('metadata.name', 'equalto', 'php') | first).spec.template.spec.containers | selectattr('name', 'equalto', 'php') | first).env | selectattr('name', 'equalto', 'REDIS_PASSWORD') | map(attribute='valueFrom.secretKeyRef.name') | first == 'redis-secret'"
+      - "((distro_validation_resources | selectattr('kind', 'equalto', 'StatefulSet') | selectattr('metadata.name', 'equalto', 'redis') | first).spec.template.spec.containers | selectattr('name', 'equalto', 'redis') | first).env | selectattr('name', 'equalto', 'REDISCLI_AUTH') | map(attribute='valueFrom.secretKeyRef.name') | first == 'redis-secret'"
+
 - name: Ensure the Redis init container uses the built PHP image
   ansible.builtin.assert:
     that:

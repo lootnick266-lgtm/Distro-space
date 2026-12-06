@@ -22,8 +22,8 @@ patches:
         replicas: 0
 {% endif %}
         template:
-          metadata:
 {% if name == 'php' %}
+          metadata:
             annotations:
               distro-space/redis-auth-hash: {{ distro_redis_password | hash('sha256') | to_json }}
 {% endif %}
