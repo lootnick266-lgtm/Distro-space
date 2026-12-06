@@ -99,6 +99,7 @@ $stats = [
     <title>Панель управления — Distro.space</title>
     <link rel="icon" id="siteFavicon" href="/assets/images/site-logo-light.jpg" data-light-href="/assets/images/site-logo-light.jpg" data-dark-href="/assets/images/site-logo-dark.jpg" type="image/jpeg">
     <link rel="stylesheet" href="/TechSupport/style.css?v=admin-1">
+    <link rel="stylesheet" href="/TechSupport/admin/admin-database.css?v=1">
     <link rel="stylesheet" href="/TechSupport/assets/fontawesome/css/fontawesome.min.css">
     <link rel="stylesheet" href="/TechSupport/assets/fontawesome/css/solid.min.css">
 
@@ -181,6 +182,7 @@ $stats = [
                 <button class="tab-btn active" data-tab="requests">Заявки</button>
                 <button class="tab-btn" data-tab="knowledge">База знаний бота</button>
                 <button class="tab-btn" data-tab="logs">Логи действий</button>
+                <button class="tab-btn" data-tab="database">База данных</button>
                 <button class="tab-btn" data-tab="export">Экспорт/Импорт</button>
             </div>
 
@@ -333,7 +335,64 @@ $stats = [
                 </table></div>
             </div>
 
-            <!-- Вкладка: Экспорт/Импорт -->
+            <!-- Database tab -->
+            <div id="tab-database" class="tab-content">
+                <h2>База данных приложения</h2>
+                <p>Режим только для чтения. Для каждой таблицы доступны поиск, точные фильтры, сортировка и просмотр записи.</p>
+                <div class="admdb-toolbar">
+                    <label class="admdb-field" for="admdb-table">Таблица
+                        <select id="admdb-table" class="admdb-control"></select>
+                    </label>
+                    <label class="admdb-field" for="admdb-search">Поиск по тексту
+                        <input id="admdb-search" class="admdb-control" type="search" maxlength="120" placeholder="Введите текст">
+                    </label>
+                    <label class="admdb-field" for="admdb-filter">Поле фильтра
+                        <select id="admdb-filter" class="admdb-control"></select>
+                    </label>
+                    <label id="admdb-filter-value-wrap" class="admdb-field" for="admdb-filter-value" hidden>Значение фильтра</label>
+                    <div class="admdb-toolbar-actions">
+                        <button id="admdb-search-button" type="button">Найти</button>
+                        <button id="admdb-apply-filter" type="button">Применить фильтр</button>
+                        <button id="admdb-reset" type="button">Сбросить</button>
+                    </div>
+                    <label class="admdb-field" for="admdb-limit">Записей на странице
+                        <select id="admdb-limit" class="admdb-control">
+                            <option value="25" selected>25</option>
+                            <option value="50">50</option>
+                            <option value="100">100</option>
+                        </select>
+                    </label>
+                </div>
+                <div id="admdb-status" class="admdb-status" role="status" aria-live="polite"></div>
+                <section id="admdb-table-view">
+                    <div class="admdb-pagination">
+                        <span id="admdb-page-label" class="admdb-pagination-label"></span>
+                        <button id="admdb-previous" type="button" disabled>Назад</button>
+                        <button id="admdb-next" type="button" disabled>Далее</button>
+                    </div>
+                    <div class="admdb-scroll">
+                        <table class="admdb-table">
+                            <thead id="admdb-head"></thead>
+                            <tbody id="admdb-body"></tbody>
+                        </table>
+                    </div>
+                    <div class="admdb-pagination">
+                        <span id="admdb-page-label-bottom" class="admdb-pagination-label"></span>
+                        <button id="admdb-previous-bottom" type="button" disabled>Назад</button>
+                        <button id="admdb-next-bottom" type="button" disabled>Далее</button>
+                    </div>
+                </section>
+                <section id="admdb-detail" class="admdb-detail" hidden>
+                    <div class="admdb-detail-head">
+                        <h3 id="admdb-detail-title"></h3>
+                        <button id="admdb-close-detail" type="button">К списку</button>
+                    </div>
+                    <dl id="admdb-detail-body" class="admdb-detail-fields"></dl>
+                </section>
+            </div>
+            <script src="/TechSupport/admin/admin-database.js" defer></script>
+
+            <!-- Export / import tab -->
             <div id="tab-export" class="tab-content">
                 <h2>Экспорт и импорт данных</h2>
                 <div class="export-import-grid">
