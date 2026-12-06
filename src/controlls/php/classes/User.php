@@ -82,6 +82,12 @@ class User extends BaseModel {
         $user = $result->fetch_assoc();
 
         if ($user && password_verify($password, $user['password_hash'])) {
+            $_SESSION = ['__session_obsolete_at' => time()];
+            if (!session_regenerate_id(false)) {
+                error_log('Session ID regeneration failed after login.');
+                return ['success' => false, 'message' => 'Не удалось создать сессию. Повторите вход.'];
+            }
+            $_SESSION = [];
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['user_name'] = $user['name'];
             $_SESSION['user_role'] = $user['role'];

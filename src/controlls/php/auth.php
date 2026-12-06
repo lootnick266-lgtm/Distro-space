@@ -37,9 +37,6 @@ switch ($action) {
             $input['password'] ?? ''
         );
         if (!empty($result['success'])) {
-            if (!session_regenerate_id(true)) {
-                error_log('Session ID regeneration failed after login.');
-            }
             $result['csrf_token'] = rotateCsrfToken();
         }
         echo json_encode($result);
