@@ -20,6 +20,23 @@ Prometheus собирает данные из экспортёров и выпо
 
 ## Поток алерта
 
+~~~mermaid
+flowchart LR
+    Prometheus -->|scrape request| Exporters
+    Exporters -->|metrics response| Prometheus
+    Exporters -->|probe| Workloads
+    Grafana -->|query metrics| Prometheus
+    Prometheus -->|сработавшее правило| Alertmanager["Alertmanager"]
+    Alertmanager -->|внутренний webhook| Bot["Telegram bot"]
+    Bot -->|HTTPS| Telegram["Telegram Bot API"]
+
+    Admin["Администратор"] --> Cloudflare["Cloudflare"]
+    Cloudflare --> Traefik["Traefik"]
+    Traefik --> ForwardAuth["PHP ForwardAuth"]
+    ForwardAuth --> Session["PHP проверяет сессию в Redis"]
+    Session -->|разрешение| Grafana
+~~~
+
 1. Prometheus собирает метрики и вычисляет правило.
 2. При выполнении условия Prometheus передаёт событие Alertmanager.
 3. Alertmanager применяет маршрутизацию и вызывает внутренний webhook Telegram bot.

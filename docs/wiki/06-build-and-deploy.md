@@ -36,9 +36,26 @@ Redis использует официальный образ `redis:8.10.4-alpin
 
 Если fingerprint совпадает с текущим образом, этот образ переиспользуется. Если меняется fingerprint, Kubernetes меняет ссылку образа в Deployment и делает rollout соответствующего компонента. Например, изменение только CSS меняет Nginx-образ; изменение обработчика успешного входа администратора меняет PHP и Telegram bot, потому что обе стороны этого обмена меняются.
 
-В build context не должны попадать локальные секреты, личные env-файлы, дампы базы, README или документы Wiki. Runtime credentials передаются отдельно средствами GitHub Actions, Ansible и Kubernetes Secret.
+Скрипт сборки перечисляет Git-файлы только из src/ и public/, затем копирует оттуда разрешённые типы файлов и необходимые Docker-конфигурации. docs/wiki/ и остальные каталоги не попадают в build context и не передаются на VPS. Ansible копирует манифесты только из списка resources базового Kustomization. Локальные секреты, env-файлы, дампы базы и README также исключены. Runtime credentials передаются отдельно средствами GitHub Actions, Ansible и Kubernetes Secret.
 
 ## Из чего состоит обычный deploy
+
+~~~mermaid
+flowchart TD
+    Push["Push или pull request"] --> Checks["GitHub Actions: Checks"]
+    Checks -->|ошибка| Stop["Deploy не запускается"]
+    Checks -->|успешный push в основную ветку| DocsOnly{"Изменились только README и docs?"}
+    DocsOnly -->|Да| Skip["Deploy пропускается"]
+    DocsOnly -->|Нет| Ansible["Ansible Deploy"]
+    Ansible --> Context["Allowlist build context"]
+    Context --> Fingerprint{"Изменился fingerprint образа?"}
+    Fingerprint -->|Да| Build["Buildah собирает нужный образ"]
+    Build --> Registry["GHCR"]
+    Fingerprint -->|Нет| Reuse["Текущий образ переиспользуется"]
+    Registry --> Apply["Ansible обновляет Kubernetes-ресурсы"]
+    Reuse --> Apply
+    Apply --> Ready["Ожидание MySQL и Redis, затем health-check"]
+~~~
 
 1. GitHub Actions проверяет commit.
 2. Ansible проверяет, что целевой сервер уже управляется проектом.

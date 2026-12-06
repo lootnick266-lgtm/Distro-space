@@ -28,7 +28,7 @@ def main():
     args = parser.parse_args()
 
     names = subprocess.check_output(
-        ['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'],
+        ['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', 'src', 'public'],
         cwd=ROOT).decode().split('\0')
     with tempfile.TemporaryDirectory(prefix='distro-image-context-') as work:
         context = Path(work)

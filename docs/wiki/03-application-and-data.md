@@ -52,6 +52,41 @@ PHP использует расширение PhpRedis и `session.save_handler 
 
 ## MySQL и сущности
 
+~~~mermaid
+erDiagram
+    USERS ||--o{ SUPPORT_REQUESTS : owns
+    USERS ||--o{ CHAT_MESSAGES : sends
+    USERS o|--o{ LOGS : actor
+
+    USERS {
+        int id PK
+        string email
+        string name
+        string role
+    }
+    SUPPORT_REQUESTS {
+        int id PK
+        int user_id FK
+        string status
+    }
+    CHAT_MESSAGES {
+        int id PK
+        int user_id FK
+    }
+    BOT_KNOWLEDGE_BASE {
+        int id PK
+        string keywords
+        string question_pattern
+        string answer_text
+        int priority
+    }
+    LOGS {
+        int id PK
+        int user_id FK
+        string action
+    }
+~~~
+
 Структура первоначальной базы описана в ansible/roles/distro/files/schema.sql.
 
 | Таблица | Роль |

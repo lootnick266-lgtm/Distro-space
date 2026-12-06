@@ -139,7 +139,7 @@ erDiagram
     INGRESS {
         string name "distro-space"
         string class "traefik"
-        string backend "nginx:80"
+        string backend "nginx"
         string host "задаётся при развёртывании"
     }
     SECRET {
@@ -180,7 +180,7 @@ Prometheus собирает метрики кластера и приложен�
 
 Бот при старте отправляет **«Бот запущен!»**. Алерты и сообщения о восстановлении отправляются на русском. Сейчас настроены правила для недоступности сайта и MySQL, проблем целей мониторинга, остановки контейнера и частых перезапусков.
 
-Alertmanager вызывает внутренний webhook бота на порту 8080. После успешного входа администратора PHP отправляет боту событие через endpoint `/admin-login`; бот пересылает его в Telegram. Для обоих типов сообщений бот использует Telegram Bot API по HTTPS. Токен и ID чата передаются через GitHub Secrets и Kubernetes Secret.
+Alertmanager отправляет алерт боту через внутренний webhook. После успешного входа администратора PHP передаёт боту событие через внутренний API; бот пересылает оба типа сообщений в Telegram через Telegram Bot API по HTTPS. Токен и ID чата передаются через GitHub Secrets и Kubernetes Secret.
 
 Локальные Go-тесты:
 
@@ -193,21 +193,21 @@ GOPROXY=off GOSUMDB=off go test ./...
 
 NetworkPolicy в `distro-space` по умолчанию закрывают входящий и исходящий трафик подов. В таблице перечислены разрешённые связи внутри кластера; DNS разрешён всем подам, а для Telegram bot отдельно открыт исходящий HTTPS.
 
-| Источник | Назначение | Порт назначения / протокол |
-| --- | --- | ---: |
-| `kube-system` / Traefik | `distro-space` / Nginx | 80 |
-| `monitoring` / Nginx Exporter | `distro-space` / Nginx | 80 |
-| `monitoring` / Blackbox Exporter | `distro-space` / Nginx | 80 |
-| `distro-space` / Nginx | `distro-space` / PHP-FPM | 9000 |
-| `distro-space` / PHP-FPM | `distro-space` / MySQL | 3306 |
-| `distro-space` / PHP-FPM | `distro-space` / Redis | 6379 |
-| `monitoring` / MySQL Exporter | `distro-space` / MySQL | 3306 |
-| `monitoring` / Blackbox Exporter | `distro-space` / MySQL | 3306 |
-| `monitoring` / Alertmanager | `distro-space` / Telegram bot | 8080 |
-| `distro-space` / PHP-FPM | `distro-space` / Telegram bot | 8080 |
-| `distro-space` / все поды | CoreDNS в `kube-system` | 53, TCP и UDP |
+| Источник | Назначение | Тип связи |
+| --- | --- | --- |
+| kube-system / Traefik | distro-space / Nginx | Входящий веб-трафик |
+| monitoring / Nginx Exporter | distro-space / Nginx | Сбор метрик |
+| monitoring / Blackbox Exporter | distro-space / Nginx | Проверка доступности |
+| distro-space / Nginx | distro-space / PHP-FPM | Обработка PHP-запросов |
+| distro-space / PHP-FPM | distro-space / MySQL | Работа с данными |
+| distro-space / PHP-FPM | distro-space / Redis | Серверные сессии |
+| monitoring / MySQL Exporter | distro-space / MySQL | Сбор метрик |
+| monitoring / Blackbox Exporter | distro-space / MySQL | Проверка доступности |
+| monitoring / Alertmanager | distro-space / Telegram bot | Webhook алертов |
+| distro-space / PHP-FPM | distro-space / Telegram bot | События приложения |
+| distro-space / все поды | CoreDNS в kube-system | Разрешение имён |
 
-Telegram bot может отправлять HTTPS-запросы на публичные IPv4-адреса по TCP 443; локальные, частные и служебные диапазоны исключены. NetworkPolicy не фильтрует это соединение по доменному имени Telegram и не задаёт отдельные разрешения IPv6.
+Telegram bot может отправлять HTTPS-запросы на публичные IPv4-адреса; локальные, частные и служебные диапазоны исключены. NetworkPolicy не фильтрует это соединение по доменному имени Telegram и не задаёт отдельные разрешения IPv6.
 
 NetworkPolicy ограничивает трафик подов приложения, но не заменяет firewall узла и правила доступа к NodePort. Namespace `monitoring` и `kube-system` этими политиками не изолируются. Исходящая почта из PHP сейчас не настроена.
 
@@ -303,7 +303,7 @@ MySQL хранится на постоянном томе 5 GiB. Хранили�
 Проверить Ansible без подключения к серверу:
 
 ~~~bash
-cd /var/www/localhost
+cd project-directory
 bash scripts/check.sh --only ansible
 ~~~
 

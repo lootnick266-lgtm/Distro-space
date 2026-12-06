@@ -41,10 +41,10 @@
   loop_control:
     label: "{{ item.metadata.name }}"
 
-- name: Ensure all six NetworkPolicies remain in the overlay
+- name: Ensure all seven NetworkPolicies remain in the overlay
   ansible.builtin.assert:
     that:
-      - distro_validation_resources | selectattr('kind', 'equalto', 'NetworkPolicy') | list | length == 6
+      - distro_validation_resources | selectattr('kind', 'equalto', 'NetworkPolicy') | list | length == 7
 
 - name: Check registry exporter pull policies
   ansible.builtin.assert:

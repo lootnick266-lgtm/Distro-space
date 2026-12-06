@@ -36,6 +36,42 @@ k3s — облегчённый дистрибутив Kubernetes для упра
 
 ## Сеть внутри кластера
 
+~~~mermaid
+flowchart LR
+    subgraph App["Namespace приложения"]
+        Nginx["Nginx"]
+        PHP["PHP"]
+        DB[("MySQL")]
+        Redis[("Redis")]
+        Bot["Telegram bot"]
+        DNS["DNS-запросы приложений"]
+        Deny["default-deny"]
+        DBPVC[("PVC MySQL")]
+        RedisPVC[("PVC Redis")]
+        Nginx --> PHP
+        PHP --> DB
+        PHP --> Redis
+        PHP --> Bot
+        Bot --> PublicHTTPS
+        DB --- DBPVC
+        Redis --- RedisPVC
+        Deny -. "остальные входящие и исходящие связи запрещены" .-> Nginx
+        Deny -.-> PHP
+        Deny -.-> DB
+        Deny -.-> Redis
+        Deny -.-> Bot
+    end
+    CoreDNS["CoreDNS в kube-system"]
+    DNS -. "DNS-запросы для Pod" .-> CoreDNS
+    PublicHTTPS["Публичный HTTPS"]
+    Traefik["Traefik"] --> Nginx
+    NginxExporter["Nginx Exporter"] --> Nginx
+    Blackbox --> Nginx
+    Blackbox --> DB
+    MySQLExporter["MySQL Exporter"] --> DB
+    Alertmanager["Alertmanager"] -->|webhook| Bot
+~~~
+
 Для namespace приложения настроена политика по умолчанию, запрещающая входящий и исходящий трафик. Отдельные правила разрешают необходимую связь:
 
 - Traefik и проверки доступности обращаются к Nginx;
@@ -52,7 +88,7 @@ k3s — облегчённый дистрибутив Kubernetes для упра
 
 MySQL хранит данные на постоянном томе. Удаление или пересоздание Pod базы не должно само по себе означать удаление PVC. Не удаляй PVC при диагностике обычного сбоя.
 
-Redis работает как StatefulSet с отдельным PVC `redis-data` и сохраняет изменения в AOF с `appendfsync everysec`. При отказе узла можно потерять до последней секунды записей; `local-path` привязан к узлу и не обеспечивает отказоустойчивую репликацию. Redis не публикуется наружу: NetworkPolicy разрешает входящие подключения только от PHP на TCP 6379. Не удаляй PVC Redis при обычном обновлении приложения.
+Redis работает как StatefulSet с отдельным PVC `redis-data` и сохраняет изменения в AOF с `appendfsync everysec`. При отказе узла можно потерять до последней секунды записей; `local-path` привязан к узлу и не обеспечивает отказоустойчивую репликацию. Redis не публикуется наружу: NetworkPolicy разрешает входящие подключения только от PHP. Не удаляй PVC Redis при обычном обновлении приложения.
 
 Мониторинг в новой установке по умолчанию использует временное хранилище, если отдельно не включена персистентность. Это означает, что история метрик и состояние Grafana не равны постоянной резервной копии.
 

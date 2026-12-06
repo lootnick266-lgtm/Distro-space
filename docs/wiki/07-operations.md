@@ -2,6 +2,31 @@
 
 Диагностику начинай с определения слоя. Браузерный симптом не всегда означает, что неисправен сам PHP или Kubernetes.
 
+## Быстрая схема диагностики инфраструктуры
+
+~~~mermaid
+flowchart TD
+    Symptom{"Какой симптом?"}
+    Symptom -->|Bad Gateway| Gateway["Ingress и маршрут"]
+    Gateway --> GatewaySvc["Service и готовые endpoints"]
+    GatewaySvc --> GatewayPod["Готовность Nginx или PHP Pod"]
+    GatewayPod --> GatewayPolicy["Разрешает ли NetworkPolicy нужный поток?"]
+
+    Symptom -->|Grafana Forbidden| Source["Cloudflare: допустим ли источник?"]
+    Source --> Forward["Traefik: прошёл ли PHP ForwardAuth?"]
+    Forward --> Session["Есть ли действующая admin-сессия?"]
+    Session --> GrafanaLogin["Отдельная авторизация Grafana"]
+
+    Symptom -->|Prometheus TargetDown| Target["Состояние target в Prometheus"]
+    Target --> ExporterSvc["Service, selector и endpoints экспортёра"]
+    ExporterSvc --> ExporterPod["Готовность Pod и процесс"]
+    ExporterPod --> TargetPolicy["Разрешает ли NetworkPolicy путь сбора?"]
+
+    Symptom -->|Повторный старт бота| Rollout["Изменился ли образ или Pod template?"]
+    Rollout --> Credentials["Изменились ли credentials fingerprint?"]
+    Rollout --> Events["Проверить Pod events и логи"]
+~~~
+
 ## CSS или изображение возвращает 404
 
 Проверь:

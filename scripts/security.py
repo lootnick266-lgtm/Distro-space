@@ -197,8 +197,8 @@ class Suite:
         for filename in ['networkpolicy-allow.yaml', 'networkpolicy-default-deny.yaml']:
             path = ROOT / 'k3s/base' / filename
             docs += [clone_policy(d, self.namespaces) for d in load_documents(path.read_text(), str(path))]
-        if len(docs) != 6:
-            raise CheckError('Expected six application policies; review security test coverage after changing policies')
+        if len(docs) != 7:
+            raise CheckError('Expected seven application policies; review security test coverage after changing policies')
         self.command(['-n', self.namespaces['app'], 'create', '-f', '-'],
                      {'apiVersion': 'v1', 'kind': 'List', 'items': docs})
         time.sleep(5)

@@ -2,6 +2,19 @@
 
 ## Цепочка запроса
 
+~~~mermaid
+flowchart LR
+    Client["Клиент"] --> Cloudflare["Cloudflare"]
+    Cloudflare --> Traefik["Traefik"]
+    Traefik --> Ingress["Kubernetes Ingress"]
+    Ingress --> NginxService["Service Nginx"]
+    NginxService --> Nginx["Nginx Pod"]
+    Nginx -->|Статика| Response["Ответ клиенту"]
+    Nginx -->|PHP-запрос| PHP["PHP-FPM"]
+    PHP --> MySQL[("MySQL")]
+    PHP --> Redis[("Redis: PHP-сессии")]
+~~~
+
 Внешний запрос проходит несколько независимых слоёв:
 
 1. **Cloudflare** — публичный прокси перед сервером. Он предоставляет внешний HTTPS и используется для фильтрации доступа к Grafana и применения блокировок.
@@ -31,6 +44,17 @@ Nginx находится внутри приложения и не заменя�
 MySQL и Telegram bot не публикуются как веб-страницы. К ним обращаются внутренние компоненты по Kubernetes Services и разрешённым правилам сети.
 
 ## Grafana — отдельный маршрут с дополнительной защитой
+
+~~~mermaid
+flowchart LR
+    Client["Администратор"] --> Cloudflare["Cloudflare"]
+    Cloudflare --> Traefik["Traefik"]
+    Traefik --> Middleware["Фильтр источника"]
+    Middleware --> ForwardAuth["PHP ForwardAuth"]
+    ForwardAuth --> Session["Проверка роли и сессии в Redis"]
+    Session -->|Доступ разрешён| GrafanaLogin["Отдельный вход Grafana"]
+    Session -->|Отказ| Denied["Запрос отклонён"]
+~~~
 
 Путь Grafana проходит через Traefik и ограничен middleware. Перед интерфейсом проверяются допустимый источник запроса и PHP ForwardAuth. ForwardAuth спрашивает PHP, есть ли действующая сессия администратора сайта. После этой проверки остаётся отдельный вход внутри Grafana.
 
