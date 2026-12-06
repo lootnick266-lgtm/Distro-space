@@ -241,6 +241,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
         run: |
@@ -252,9 +253,11 @@ jobs:
           import shlex
           import subprocess
           import yaml
-          for name in ['VPS_HOST', 'DEPLOY_SSH_KEY', 'DEPLOY_KNOWN_HOSTS', 'GHCR_TOKEN', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ZONE_ID']:
+          for name in ['VPS_HOST', 'DEPLOY_SSH_KEY', 'DEPLOY_KNOWN_HOSTS', 'GHCR_TOKEN', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ZONE_ID', 'REDIS_PASSWORD']:
               if not os.environ.get(name, '').strip():
                   raise SystemExit('Missing GitHub variable or secret: ' + name)
+          if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', os.environ['REDIS_PASSWORD']):
+              raise SystemExit('REDIS_PASSWORD must be a 32-128 character URL-safe random secret.')
           if not re.fullmatch(r'[A-Fa-f0-9]{32}', os.environ['CLOUDFLARE_ZONE_ID'].strip()):
               raise SystemExit('CLOUDFLARE_ZONE_ID must be a 32-character Cloudflare Zone ID.')
           host = str(ipaddress.ip_address(os.environ['VPS_HOST'].strip()))
@@ -305,7 +308,8 @@ jobs:
               distro_registry_token=os.environ['GHCR_TOKEN'],
               distro_telegram_bot_token=os.environ['TELEGRAM_BOT_TOKEN'],
               distro_telegram_chat_id=os.environ['TELEGRAM_CHAT_ID'],
-              distro_cloudflare_api_token=os.environ['CLOUDFLARE_API_TOKEN'].strip())))
+              distro_cloudflare_api_token=os.environ['CLOUDFLARE_API_TOKEN'].strip(),
+              distro_redis_password=os.environ['REDIS_PASSWORD'])))
           print('Temporary SSH and deployment inputs prepared; database credentials stay on the VPS.')
           PY
 

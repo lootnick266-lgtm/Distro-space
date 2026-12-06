@@ -38,6 +38,10 @@ Redis использует официальный образ `redis:8.10.4-alpin
 
 Скрипт сборки перечисляет Git-файлы только из src/ и public/, затем копирует оттуда разрешённые типы файлов и необходимые Docker-конфигурации. docs/wiki/ и остальные каталоги не попадают в build context и не передаются на VPS. Ansible копирует манифесты только из списка resources базового Kustomization. Локальные секреты, env-файлы, дампы базы и README также исключены. Runtime credentials передаются отдельно средствами GitHub Actions, Ansible и Kubernetes Secret.
 
+Для Redis задайте `distro_redis_password` в вашем внешнем зашифрованном Ansible Vault-файле: случайная URL-safe строка длиной не менее 32 символов. Не добавляйте пароль в репозиторий. Deploy применяет отдельный Kubernetes Secret до StatefulSet и PHP Deployment; Redis остаётся в `protected-mode`, а пароль не попадает в аргументы процесса Redis.
+
+При автоматическом deploy пароль передаётся из GitHub Actions Secret `REDIS_PASSWORD`. Для ручного запуска Ansible значение хранится только во внешнем зашифрованном Vault-файле.
+
 ## Из чего состоит обычный deploy
 
 ~~~mermaid

@@ -27,11 +27,16 @@ spec:
                   fwrite(STDERR, "PHP Redis extension unavailable\n");
                   exit(1);
               }
+              $password = getenv('REDIS_PASSWORD');
+              if (!is_string($password) || $password === '') {
+                  fwrite(STDERR, "Redis password unavailable\n");
+                  exit(1);
+              }
               $deadline = microtime(true) + 120;
               do {
                   try {
                       $redis = new Redis();
-                      if ($redis->connect('redis', 6379, 1.0) && $redis->ping()) {
+                      if ($redis->connect('redis', 6379, 1.0) && $redis->auth($password) && $redis->ping()) {
                           exit(0);
                       }
                   } catch (Throwable $e) {
@@ -48,6 +53,11 @@ spec:
             - containerPort: 9000
               name: fpm
           env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: redis-secret
+                  key: REDIS_PASSWORD
             - name: DB_HOST
               value: db
             - name: DB_USER

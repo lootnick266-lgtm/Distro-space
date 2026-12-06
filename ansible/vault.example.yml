@@ -4,6 +4,7 @@
 distro_mysql_root_password: ""
 distro_mysql_app_password: ""
 distro_mysql_exporter_password: ""
+distro_redis_password: ""
 distro_grafana_admin_password: ""
 # Optional private registry / VK integration:
 distro_registry_username: ""

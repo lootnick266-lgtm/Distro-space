@@ -13,6 +13,7 @@
     distro_mysql_root_password: fixture-root-01234567890123456789
     distro_mysql_app_password: fixture-app-01234567890123456789
     distro_mysql_exporter_password: fixture-exporter-01234567890123456789
+    distro_redis_password: fixture-redis-01234567890123456789abcd
     distro_grafana_admin_password: fixture-grafana-01234567890123456789
     distro_credentials_hash: fixture-only
     distro_registry_username: fixture-user

@@ -56,7 +56,8 @@
       - distro_mysql_root_password is match('^[A-Za-z0-9_-]{24,128}$')
       - distro_mysql_app_password is match('^[A-Za-z0-9_-]{24,128}$')
       - distro_mysql_exporter_password is match('^[A-Za-z0-9_-]{24,128}$')
-      - '[distro_mysql_root_password, distro_mysql_app_password, distro_mysql_exporter_password] | unique | list | length == 3'
+      - distro_redis_password is match('^[A-Za-z0-9_-]{32,128}$')
+      - '[distro_mysql_root_password, distro_mysql_app_password, distro_mysql_exporter_password, distro_redis_password] | unique | list | length == 4'
       - distro_grafana_admin_password | length >= 24
       - not distro_telegram_enabled or distro_telegram_bot_token | length > 0
       - not distro_telegram_enabled or distro_telegram_chat_id | length > 0
@@ -66,6 +67,13 @@
   when: not distro_update_only
 
 
+- name: Require Redis credentials for deployment and session access
+  ansible.builtin.assert:
+    that:
+      - distro_redis_password is match('^[A-Za-z0-9_-]{32,128}$')
+    fail_msg: "Provide distro_redis_password in the external encrypted Vault file (32+ random URL-safe characters)."
+  no_log: true
+  diff: false
 
 - name: Require Cloudflare credentials for Grafana abuse protection
   ansible.builtin.assert:

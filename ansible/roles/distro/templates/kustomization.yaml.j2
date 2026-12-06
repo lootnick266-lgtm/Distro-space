@@ -22,6 +22,11 @@ patches:
         replicas: 0
 {% endif %}
         template:
+          metadata:
+{% if name == 'php' %}
+            annotations:
+              distro-space/redis-auth-hash: {{ distro_redis_password | hash('sha256') | to_json }}
+{% endif %}
           spec:
             automountServiceAccountToken: false
 {% if distro_registry_auth_enabled %}
@@ -39,6 +44,19 @@ patches:
                 image: {{ image | to_json }}
                 imagePullPolicy: IfNotPresent
 {% endfor %}
+  - target:
+      kind: StatefulSet
+      name: redis
+    patch: |
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: redis
+      spec:
+        template:
+          metadata:
+            annotations:
+              distro-space/redis-auth-hash: {{ distro_redis_password | hash('sha256') | to_json }}
   - target:
       kind: StatefulSet
       name: db

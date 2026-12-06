@@ -37,7 +37,7 @@
       no_log: true
       when: distro_telegram_enabled
 
-    - name: Apply registry and optional Telegram credentials, leaving database credentials intact
+    - name: Apply Redis, registry and optional Telegram credentials, leaving database credentials intact
       ansible.builtin.command:
         argv: "{{ distro_kubectl + ['apply', '-f', '-'] }}"
         stdin: "{{ lookup('template', 'credentials.yaml.j2') }}"
