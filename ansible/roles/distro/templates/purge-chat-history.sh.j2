@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+# Run inside the existing PHP workload; no credentials in the host crontab.
+if /usr/bin/timeout 1200 /usr/bin/flock -n /run/lock/distro-space-chat-retention.lock \
+  {{ distro_kubectl | map('quote') | join(' ') }} -n distro-space exec deployment/php -c php -- \
+  php /var/www/localhost/src/maintenance/purge_chat_history.php 2>&1 \
+  | /usr/bin/logger -t distro-chat-retention; then
+  exit 0
+else
+  status=$?
+  /usr/bin/logger -p user.err -t distro-chat-retention "Chat retention launcher failed; status=$status"
+  exit "$status"
+fi

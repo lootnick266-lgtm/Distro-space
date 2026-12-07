@@ -60,6 +60,26 @@ class ChatBot extends BaseModel {
         return "Извините, я не смог распознать ваш запрос. Вот что я умею: " . $topics_list . ". Пожалуйста, переформулируйте вопрос.";
     }
     
+    public function getHistoryPage(int $userId, int $before = 0): array {
+        $sql = "SELECT id, message, bot_response, created_at FROM chat_messages WHERE user_id = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)";
+        if ($before > 0) $sql .= " AND id < ?";
+        $sql .= " ORDER BY id DESC LIMIT 51";
+        $stmt = $this->db->prepare($sql);
+        if ($before > 0) $stmt->bind_param('ii', $userId, $before);
+        else $stmt->bind_param('i', $userId);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $hasMore = count($rows) > 50;
+        if ($hasMore) array_pop($rows);
+        $next = $hasMore ? (int)$rows[count($rows) - 1]['id'] : null;
+        foreach ($rows as &$row) {
+            // Legacy messages were escaped before storage; render decoded text only.
+            $row['message'] = htmlspecialchars_decode($row['message'], ENT_QUOTES);
+        }
+        unset($row);
+        return ['messages' => array_reverse($rows), 'next_before' => $next];
+    }
+
     public function getUserDialogs($user_id) {
         $sql = "SELECT * FROM {$this->table} WHERE user_id = ? ORDER BY created_at DESC";
         $stmt = $this->db->prepare($sql);

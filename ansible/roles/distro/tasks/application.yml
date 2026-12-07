@@ -89,3 +89,6 @@
     argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'deployment/' + item, '--timeout=300s'] }}"
   loop: "{{ ['php', 'nginx'] + (['telegrambot'] if distro_telegram_enabled else []) }}"
   changed_when: false
+
+- name: Configure daily chat retention after the web rollout
+  ansible.builtin.import_tasks: chat-retention.yml

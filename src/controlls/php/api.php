@@ -232,6 +232,33 @@ if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
 $user = new User();
 
 // Часть 4. Обработка чата
+if ($path === 'chat_history') {
+    header('Cache-Control: no-store');
+    if ($method !== 'GET') {
+        http_response_code(405);
+        header('Allow: GET');
+        exit(json_encode(['success' => false, 'code' => 'METHOD_NOT_ALLOWED']));
+    }
+    if (isset($_GET['user_id']) || isset($_GET['account_id'])) {
+        http_response_code(400);
+        exit(json_encode(['success' => false, 'code' => 'INVALID_PARAMETER']));
+    }
+    $before = $_GET['before'] ?? '0';
+    if (!is_string($before) || !ctype_digit($before) || strlen($before) > 10 || (float)$before > 2147483647) {
+        http_response_code(400);
+        exit(json_encode(['success' => false, 'code' => 'INVALID_CURSOR']));
+    }
+    try {
+        $history = (new ChatBot())->getHistoryPage((int)$_SESSION['user_id'], (int)$before);
+        echo json_encode(['success' => true] + $history, JSON_INVALID_UTF8_SUBSTITUTE);
+    } catch (Throwable $e) {
+        error_log('Chat history query failed');
+        http_response_code(500);
+        echo json_encode(['success' => false, 'code' => 'HISTORY_UNAVAILABLE']);
+    }
+    exit;
+}
+
 if ($path === 'chat' && $method === 'POST') {
     $input = json_decode(file_get_contents('php://input'), true);
     if (!$input || !isset($input['message'])) {

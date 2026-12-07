@@ -93,18 +93,22 @@ function escapeHtml(str) {
 
 //   3. API вызовы
 async function getCsrfToken() {
+    const epoch = chatEpoch;
     const response = await fetch('/src/controlls/php/session_check.php', {
         credentials: 'same-origin',
         cache: 'no-store'
     });
+    if (response.status === 401 && epoch === chatEpoch) hideAccountChat();
     if (!response.ok) throw new Error('Unable to get CSRF token');
     const session = await response.json();
+    if (epoch !== chatEpoch) throw new Error('Account changed');
     csrfToken = typeof session.csrf_token === 'string' ? session.csrf_token : '';
     if (!csrfToken) throw new Error('CSRF token is unavailable');
     return csrfToken;
 }
 
 async function fetchAPI(url, options = {}) {
+    const epoch = chatEpoch;
     try {
         const method = (options.method || 'GET').toUpperCase();
         const headers = {
@@ -113,6 +117,7 @@ async function fetchAPI(url, options = {}) {
         };
         if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
             headers['X-CSRF-Token'] = await getCsrfToken();
+            if (epoch !== chatEpoch) throw new Error('Account changed');
         }
         const response = await fetch(url, {
             ...options,
@@ -121,6 +126,7 @@ async function fetchAPI(url, options = {}) {
         });
         
         if (!response.ok) {
+            if (response.status === 401 && epoch === chatEpoch) hideAccountChat();
             throw new Error('HTTP ' + response.status);
         }
         
@@ -139,26 +145,133 @@ async function fetchAPI(url, options = {}) {
     }
 }
 
+// History belongs to the authenticated account, never to browser storage.
+let chatEpoch = 0;
+let historyCursor = null;
+let historyLoading = false;
+let historyReady = false;
+let messageSending = false;
+const historyButton = document.createElement('button');
+historyButton.type = 'button';
+historyButton.className = 'quick-btn';
+historyButton.textContent = 'Загрузить предыдущие сообщения';
+historyButton.hidden = true;
+messagesList.before(historyButton);
+historyButton.addEventListener('click', () => loadChatHistory(historyCursor === null));
+
+function clearPrivateChat() {
+    chatEpoch++;
+    historyCursor = null;
+    historyLoading = false;
+    historyReady = false;
+    messageSending = false;
+    historyButton.hidden = true;
+    historyButton.disabled = false;
+    messagesList.replaceChildren();
+    userMessageInput.value = '';
+    if (sendMsgBtn) sendMsgBtn.disabled = false;
+}
+
+function hideAccountChat() {
+    clearPrivateChat();
+    isLoggedIn = false;
+    currentUser = null;
+    csrfToken = '';
+    loginBtn.classList.remove('hidden');
+    if (registerBtn) registerBtn.classList.remove('hidden');
+    logoutBtn.classList.add('hidden');
+    userNameSpan.classList.add('hidden');
+    userNameSpan.textContent = '';
+    if (adminLink) adminLink.classList.add('hidden');
+    if (dashboardLink) dashboardLink.classList.add('hidden');
+    if (quickActionsDiv) quickActionsDiv.replaceChildren();
+}
+
+function historyMessage(text, bot) {
+    const row = document.createElement('div');
+    row.className = bot ? 'message bot-message' : 'message user-message';
+    if (bot) {
+        const avatar = document.createElement('div');
+        avatar.className = 'avatar';
+        avatar.textContent = 'Бот';
+        row.appendChild(avatar);
+    }
+    const bubble = document.createElement('div');
+    bubble.className = bot ? 'bubble bot-reply' : 'bubble';
+    bubble.textContent = String(text ?? '');
+    row.appendChild(bubble);
+    return row;
+}
+
+async function loadChatHistory(initial = true) {
+    if (!isLoggedIn) return;
+    if (initial) clearPrivateChat();
+    else if (historyLoading || messageSending) return;
+    const epoch = chatEpoch;
+    historyLoading = true;
+    historyButton.disabled = true;
+    if (sendMsgBtn) sendMsgBtn.disabled = true;
+    try {
+        const suffix = !initial && historyCursor ? '&before=' + encodeURIComponent(historyCursor) : '';
+        const response = await fetch('/src/controlls/php/api.php?route=chat_history' + suffix, {
+            credentials: 'same-origin', cache: 'no-store'
+        });
+        if (epoch !== chatEpoch || !isLoggedIn) return;
+        if (response.status === 401) { hideAccountChat(); return; }
+        if (!response.ok) throw new Error('История временно недоступна');
+        const result = await response.json();
+        if (epoch !== chatEpoch || !isLoggedIn) return;
+        if (!result.success || !Array.isArray(result.messages)) throw new Error('Некорректный ответ истории');
+        const fragment = document.createDocumentFragment();
+        for (const item of result.messages) {
+            fragment.append(historyMessage(item.message, false), historyMessage(item.bot_response, true));
+        }
+        const previousHeight = messagesList.scrollHeight;
+        messagesList.prepend(fragment);
+        messagesList.scrollTop = initial ? messagesList.scrollHeight : messagesList.scrollTop + messagesList.scrollHeight - previousHeight;
+        historyReady = true;
+        historyCursor = result.next_before;
+        historyButton.textContent = 'Загрузить предыдущие сообщения';
+        historyButton.hidden = historyCursor === null;
+    } catch (error) {
+        if (epoch !== chatEpoch) return;
+        showNotification('Не удалось загрузить историю. Попробуйте ещё раз.');
+        historyButton.textContent = 'Повторить загрузку истории';
+        historyButton.hidden = false;
+    } finally {
+        if (epoch === chatEpoch) {
+            historyLoading = false;
+            historyButton.disabled = false;
+            if (sendMsgBtn) sendMsgBtn.disabled = !historyReady;
+        }
+    }
+}
+
 //   4. Проверка сессии
 async function checkSession() {
+    const epoch = chatEpoch;
     try {
         const response = await fetch('/src/controlls/php/session_check.php', {
-            credentials: 'same-origin'
+            credentials: 'same-origin', cache: 'no-store'
         });
+        if (epoch !== chatEpoch) return;
         if (!response.ok) {
+            if (response.status === 401) hideAccountChat();
             console.log('Сессия не активна');
             return;
         }
         const result = await response.json();
+        if (epoch !== chatEpoch) return;
         csrfToken = typeof result.csrf_token === 'string' ? result.csrf_token : csrfToken;
 
         
         if (result.logged_in) {
+            const changed = !isLoggedIn || currentUser?.id !== result.user_id;
             isLoggedIn = true;
-            currentUser = { name: result.user_name, role: result.user_role };
-            updateUIAfterLogin();
+            currentUser = { id: result.user_id, name: result.user_name, role: result.user_role };
+            if (changed) updateUIAfterLogin();
             loadQuickActions();
-        }
+        } else { hideAccountChat(); }
     } catch (e) {
         console.log('Ошибка проверки сессии:', e);
     }
@@ -174,7 +287,7 @@ async function handleLogin(email, password) {
         
         if (response && response.success) {
             isLoggedIn = true;
-            currentUser = { name: response.user.name, role: response.user.role };
+            currentUser = { id: response.user.id, name: response.user.name, role: response.user.role };
             updateUIAfterLogin();
             closeModal('loginModal');
             showNotification('Добро пожаловать!', 'success');
@@ -236,21 +349,17 @@ function updateUIAfterLogin() {
     }
     
     showChatInterface();
+    loadChatHistory(true);
 }
 
 function logout() {
     fetchAPI('/src/controlls/php/auth.php?action=logout', { method: 'POST' })
         .then((result) => {
             if (!result?.success) return;
-            csrfToken = '';
-            isLoggedIn = false;
-            currentUser = null;
-            loginBtn.classList.remove('hidden');
-            if (registerBtn) registerBtn.classList.remove('hidden');
-            logoutBtn.classList.add('hidden');
-            userNameSpan.classList.add('hidden');
-            adminLink.classList.add('hidden');
-            showHeroSection();
+            hideAccountChat();
+            heroSection.classList.add('hidden');
+            chatInterface.classList.remove('hidden');
+            faqSection.classList.add('hidden');
             showNotification('Вы вышли из системы', 'success');
         })
         .catch(() => {
@@ -358,25 +467,35 @@ async function sendMessage() {
         showModal('loginModal');
         return;
     }
+    if (!historyReady || historyLoading || messageSending || sendMsgBtn?.disabled) return;
+    const epoch = chatEpoch;
     const message = userMessageInput.value.trim();
     if (!message) return;
     addUserMessage(message);
     userMessageInput.value = '';
     const typingMessage = addTypingIndicator();
+    messageSending = true;
+    historyButton.disabled = true;
     if (sendMsgBtn) sendMsgBtn.disabled = true;
     try {
         const response = await fetchAPI('/src/controlls/php/api.php?route=chat', {
             method: 'POST',
             body: JSON.stringify({ message })
         });
+        if (epoch !== chatEpoch || !isLoggedIn) return;
         const reply = response && response.success
             ? response.bot_response
             : 'Произошла ошибка. Попробуйте позже.';
         await addBotMessage(reply, typingMessage);
     } catch (error) {
+        if (epoch !== chatEpoch || !isLoggedIn) return;
         await addBotMessage('Ошибка соединения с сервером.', typingMessage);
     } finally {
-        if (sendMsgBtn) sendMsgBtn.disabled = false;
+        if (epoch === chatEpoch) {
+            messageSending = false;
+            historyButton.disabled = historyLoading;
+            if (sendMsgBtn) sendMsgBtn.disabled = historyLoading;
+        }
     }
 }
 
@@ -418,6 +537,7 @@ function addBotMessage(text, typingMessage = null) {
     const delay = chars.length > 240 ? 12 : 18;
     return new Promise((resolve) => {
         const reveal = () => {
+            if (!msgDiv.isConnected) { resolve(); return; }
             position = Math.min(position + chunkSize, chars.length);
             bubble.textContent = chars.slice(0, position).join('');
             messagesList.scrollTop = messagesList.scrollHeight;
@@ -667,3 +787,6 @@ if (showMoreBtn && moreTipsList) {
 // Вызываем загрузку подсказок при входе
 // Добавьте в функцию updateUIAfterLogin:
  loadTips();
+
+window.addEventListener('pageshow', checkSession);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession(); });

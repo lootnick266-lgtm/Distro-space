@@ -1,0 +1,43 @@
+---
+- name: Ensure the system cron service and locking tools are installed
+  ansible.builtin.apt:
+    name: [cron, util-linux]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Enable the system cron service
+  ansible.builtin.service:
+    name: cron
+    enabled: true
+    state: started
+
+- name: Verify the deployed PHP image contains the cleanup entry point
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', 'deployment/php', '-c', 'php', '--', 'php', '-l', '/var/www/localhost/src/maintenance/purge_chat_history.php'] }}"
+  changed_when: false
+
+- name: Convert midnight UTC plus six to the host cron timezone
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/date
+      - '--date=TZ="Etc/GMT-6" 00:00'
+      - '+%H %M'
+  register: distro_chat_retention_clock
+  changed_when: false
+
+- name: Install the chat retention launcher
+  ansible.builtin.template:
+    src: purge-chat-history.sh.j2
+    dest: "{{ distro_remote_root }}/scripts/purge-chat-history.sh"
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Schedule chat retention daily at midnight UTC plus six
+  ansible.builtin.cron:
+    name: Distro-space chat retention
+    user: root
+    minute: "{{ distro_chat_retention_clock.stdout.split()[1] | int }}"
+    hour: "{{ distro_chat_retention_clock.stdout.split()[0] | int }}"
+    job: "{{ (distro_remote_root + '/scripts/purge-chat-history.sh') | quote }}"
