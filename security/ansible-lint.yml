@@ -1,0 +1,12 @@
+---
+# Required structural and syntax rules; style findings remain warnings.
+profile: basic
+exclude_paths:
+  - .git/
+  - artifacts/
+  - ansible/inventory.yml
+warn_list:
+  - name
+  - var-naming
+  - jinja[spacing]
+  - yaml[line-length]

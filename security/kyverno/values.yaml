@@ -1,0 +1,10 @@
+# Draft for a separate, explicitly authorized runtime installation.
+# Kubernetes 1.31 is NOT supported by the selected Kyverno 1.20 release.
+backgroundController:
+  enabled: false
+cleanupController:
+  enabled: false
+reportsController:
+  enabled: true
+admissionController:
+  replicas: 1

@@ -1,0 +1,10 @@
+title = "Distro-space secret scanning"
+[extend]
+useDefault = true
+[[allowlists]]
+description = "Two exact, public offline fixture values; never real credentials"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^ansible/validate\.yml$''']
+regexTarget = "secret"
+regexes = ['''^fixture-root-01234567890123456789$''', '''^fixture-grafana-01234567890123456789$''']

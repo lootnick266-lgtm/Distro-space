@@ -55,31 +55,48 @@ jobs:
         run: bash scripts/check.sh
 
   security:
-    name: Semgrep and Checkov
+    name: Blocking security scans
     if: github.event_name != 'workflow_dispatch' || inputs.vps_host == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: scripts/requirements-security.txt
-      - name: Install pinned security scanners
-        run: python3 -m pip install -r scripts/requirements-security.txt
-      - name: Scan active application code with Semgrep
-        run: semgrep scan --config p/security-audit --metrics=off src Alerts public/Distro-space public/TechSupport
-      - name: Scan Kubernetes manifests with Checkov
-        run: checkov --directory k3s --framework kubernetes --skip-path 'k3s/base/secret.yaml' --compact --skip-download --soft-fail
-      - name: Scan Ansible playbooks and role tasks with Checkov
+          cache-dependency-path: |
+            scripts/requirements-security.txt
+            scripts/requirements-checks.txt
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: 'v1.31.5'
+      - uses: azure/setup-helm@v4
+        with:
+          version: 'v3.22.1'
+      - name: Install pinned Python security tools
+        run: python3 -m pip install -r scripts/requirements-checks.txt -r scripts/requirements-security.txt
+      - name: Verify security gate regression tests
+        run: python3 scripts/test-security-unit.py
+      - name: Install checksum-verified scanner binaries
         run: |
-          checkov --file ansible/site.yml --file ansible/deploy.yml --file ansible/harden.yml --file ansible/validate.yml --framework ansible --compact --skip-download --soft-fail
-          checkov --directory ansible/roles/distro/tasks --framework ansible --compact --skip-download --soft-fail
+          python3 scripts/install-security-tools.py --output "$RUNNER_TEMP/security-bin"
+          echo "$RUNNER_TEMP/security-bin" >> "$GITHUB_PATH"
+      - name: Run blocking security scans without deployment credentials
+        run: python3 scripts/security-check.py
+      - name: Preserve sanitized security reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-reports
+          path: artifacts/security/
+          if-no-files-found: warn
+          retention-days: 7
 
   connectivity:
     name: GitHub runner to VPS (read-only)

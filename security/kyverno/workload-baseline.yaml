@@ -1,0 +1,64 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: distro-workload-baseline
+spec:
+  validationActions:
+  - Deny
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ''
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - pods
+      - pods/ephemeralcontainers
+    - apiGroups:
+      - apps
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+      - replicasets
+    - apiGroups:
+      - batch
+      apiVersions:
+      - v1
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - jobs
+      - cronjobs
+  variables:
+  - name: pod
+    expression: 'object.kind == ''Pod'' ? object.spec : object.kind == ''CronJob'' ? object.spec.jobTemplate.spec.template.spec
+      : object.spec.template.spec'
+  - name: containers
+    expression: 'variables.pod.containers + (has(variables.pod.initContainers) ? variables.pod.initContainers : []) + (has(variables.pod.ephemeralContainers)
+      ? variables.pod.ephemeralContainers : [])'
+  validations:
+  - expression: (!has(variables.pod.hostNetwork) || !variables.pod.hostNetwork) && (!has(variables.pod.hostPID) || !variables.pod.hostPID)
+      && (!has(variables.pod.hostIPC) || !variables.pod.hostIPC)
+    message: Host namespaces are prohibited for application workloads.
+  - expression: '!has(variables.pod.volumes) || variables.pod.volumes.all(v, !has(v.hostPath))'
+    message: Application workloads must not mount hostPath.
+  - expression: variables.containers.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || !c.securityContext.privileged)
+    message: Privileged application containers are prohibited, including init and ephemeral containers.
+  - expression: variables.containers.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))
+    message: Application hostPort exposure is prohibited.
+  - expression: variables.containers.all(c, c.image.contains('@sha256:') || (c.image.split('/').size() > 0 && c.image.split('/')[c.image.split('/').size()-1].contains(':')
+      && !c.image.endsWith(':latest')))
+    message: All application images must have an explicit non-latest tag or digest.
+  matchConditions:
+  - name: application-namespace
+    expression: has(object.metadata.namespace) && object.metadata.namespace == 'distro-space'

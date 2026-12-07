@@ -121,7 +121,7 @@ def check_yaml():
     for path in files():
         if path.suffix not in {'.yaml', '.yml'} or protected(path):
             continue
-        if path.parts[0] not in {'k3s', '.github', 'ansible'}:
+        if path.parts[0] not in {'k3s', '.github', 'ansible', 'security'}:
             continue
         docs = load_documents((ROOT / path).read_text(), str(path))
         count += 1

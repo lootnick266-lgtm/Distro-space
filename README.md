@@ -380,3 +380,5 @@ flowchart TD
 ~~~
 
 Роль `distro` и её шаблоны находятся в `ansible/roles/distro/`. Значения по умолчанию — в `defaults/main.yml`; задачи — в `tasks/`; шаблоны Kubernetes — в `templates/`; пустая схема новой БД — в `files/schema.sql`.
+
+Проверки безопасности CI включают Semgrep, Trivy, Gitleaks и проверки инфраструктуры; конфигурации Kyverno/Falco подготовлены отдельно от деплоя приложения. Подробнее: [проверки безопасности](docs/wiki/08-security-scanning.md).

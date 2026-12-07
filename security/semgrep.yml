@@ -1,0 +1,27 @@
+rules:
+  - id: php-no-eval
+    languages: [php]
+    severity: ERROR
+    message: Dynamic PHP evaluation is prohibited.
+    pattern: eval(...)
+  - id: js-no-eval
+    languages: [javascript]
+    severity: ERROR
+    message: Dynamic JavaScript evaluation is prohibited.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+  - id: php-no-untrusted-shell
+    languages: [php]
+    severity: ERROR
+    message: Request data must not reach a shell command.
+    mode: taint
+    pattern-sources:
+      - pattern: $_GET[...]
+      - pattern: $_POST[...]
+      - pattern: $_REQUEST[...]
+    pattern-sinks:
+      - pattern: shell_exec(...)
+      - pattern: exec(...)
+      - pattern: system(...)
+      - pattern: passthru(...)

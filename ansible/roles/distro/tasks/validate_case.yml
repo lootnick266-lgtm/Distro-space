@@ -116,3 +116,11 @@
       - "(distro_ci_monitoring['items'] | map(attribute='metadata.name') | list) == ['distro-alertmanager-config']"
   no_log: true
   when: distro_registry_auth_enabled
+
+- name: Export non-secret deployment fixtures for security scanners when requested
+  ansible.builtin.copy:
+    content: "{{ distro_validation_resources | rejectattr('kind', 'equalto', 'Secret') | list | to_nice_yaml }}"
+    dest: "{{ distro_security_render_dir }}/overlay-{{ distro_validation_case.telegram | int }}-{{ distro_validation_case.persistence | int }}-{{ distro_validation_case.registry | int }}-{{ distro_validation_case.host | int }}.yaml"
+    mode: '0600'
+  when: distro_security_render_dir is defined
+  no_log: true
