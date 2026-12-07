@@ -47,6 +47,43 @@
     dest: "{{ distro_remote_root }}/base/kustomization.yaml"
     mode: '0600'
 
+- name: Inspect existing MySQL StatefulSet before changing its runtime user
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'statefulset', 'db', '--ignore-not-found', '-o', 'name'] }}"
+  register: distro_existing_mysql
+  changed_when: false
+
+- name: Verify existing MySQL data ownership before replacing the running pod
+  ansible.builtin.command:
+    argv: >-
+      {{ distro_kubectl + ['-n', 'distro-space', 'exec', 'db-0', '-c', 'mysql', '--', 'sh', '-ec', 'test -d /var/lib/mysql/mysql; badroot=$(find /var/lib/mysql -maxdepth 0 ! \( -user 999 -perm -u=rwx -o -group 999 -perm -g=rwx \) -print 2>/dev/null); test -z "$badroot"; bad=$(find /var/lib/mysql -xdev -mindepth 1 ! -user 999 -print -quit 2>/dev/null); test -z "$bad"'] }}
+  when: distro_existing_mysql.stdout | trim | length > 0
+  changed_when: false
+  register: distro_mysql_ownership
+  failed_when: false
+
+- name: Refuse MySQL rollout when existing data ownership cannot be verified
+  ansible.builtin.assert:
+    that:
+      - distro_mysql_ownership.rc | default(1) == 0
+    fail_msg: "MySQL ownership preflight failed. Existing data files must belong to UID 999 and the mount root must allow UID/GID 999 access. Check the running pod and PVC permissions before retrying; no ownership changes were made."
+  when: distro_existing_mysql.stdout | trim | length > 0
+
+- name: Inspect existing MySQL binary version before changing its image
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', 'db-0', '-c', 'mysql', '--', 'mysqld', '--version'] }}"
+  when: distro_existing_mysql.stdout | trim | length > 0
+  register: distro_existing_mysql_version
+  changed_when: false
+
+- name: Refuse implicit MySQL major migration or downgrade
+  ansible.builtin.assert:
+    that:
+      - distro_existing_mysql_version.stdout is search('Ver 8[.]0[.][0-9]+ ')
+      - (distro_existing_mysql_version.stdout | regex_findall('Ver (8[.]0[.][0-9]+) ') | first | default('999.0.0')) is version('8.0.46', '<=')
+    fail_msg: "Existing MySQL must be in the 8.0 branch and not newer than the pinned target 8.0.46. No automatic major migration or downgrade is allowed."
+  when: distro_existing_mysql.stdout | trim | length > 0
+
 - name: Apply application resources
   ansible.builtin.command:
     argv: "{{ distro_kubectl + ['apply', '-k', distro_remote_root + '/base'] }}"
@@ -65,7 +102,7 @@
 
 - name: Wait for MySQL and initial schema
   ansible.builtin.command:
-    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/db', '--timeout=300s'] }}"
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/db', '--timeout=720s'] }}"
   changed_when: false
 
 - name: Wait for Redis session store

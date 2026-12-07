@@ -55,9 +55,9 @@ def main():
             target = context / path
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
-        for name in ['runtime-config.php', 'php-runtime.ini', 'nginx-site.conf']:
+        for name in ['runtime-config.php', 'php-runtime.ini', 'nginx-site.conf', 'nginx-main.conf']:
             shutil.copyfile(CONFIG / name, context / ('config.php' if name == 'runtime-config.php' else name))
-        for service in ['php', 'nginx']:
+        for service in ['php', 'nginx', 'mysql', 'redis']:
             shutil.copyfile(CONFIG / f'Dockerfile.{service}', context / f'Dockerfile.{service}')
         if args.include_telegram:
             bot = context / 'telegrambot'
@@ -72,11 +72,13 @@ def main():
             n == 'Dockerfile.php' or n in {'config.php', 'php-runtime.ini'} or
             (n.startswith('src/') and n.endswith('.php')))]
         nginx_files = [(n, b) for n, b in files if (
-            n in {'Dockerfile.nginx', 'nginx-site.conf'} or n.startswith('public/'))]
+            n in {'Dockerfile.nginx', 'nginx-site.conf', 'nginx-main.conf'} or n.startswith('public/'))]
         fingerprints = {
             'php': fingerprint('php', php_files),
             'nginx': fingerprint('nginx', nginx_files),
         }
+        for service in ['mysql', 'redis']:
+            fingerprints[service] = fingerprint(service, [(n, b) for n, b in files if n == 'Dockerfile.' + service])
         if args.include_telegram:
             telegram_files = [(n, b) for n, b in files if (
                 n == 'Dockerfile.telegrambot' or n.startswith('telegrambot/'))]

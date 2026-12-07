@@ -124,3 +124,15 @@
     mode: '0600'
   when: distro_security_render_dir is defined
   no_log: true
+
+- name: Verify database image selection and private registry access
+  ansible.builtin.assert:
+    that:
+      - item.spec.template.spec.containers[0].image == (distro_mysql_image if item.metadata.name == 'db' else distro_redis_image)
+      - (item.spec.template.spec.imagePullSecrets | default([]) | map(attribute='name') | list) == (['registry-credentials'] if distro_registry_auth_enabled else [])
+      - item.spec.template.spec.securityContext.runAsNonRoot
+      - item.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem
+      - not item.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+  loop: "{{ distro_validation_resources | selectattr('kind', 'equalto', 'StatefulSet') | list }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"

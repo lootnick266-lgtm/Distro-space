@@ -9,7 +9,8 @@ distro_chart_repository: https://prometheus-community.github.io/helm-charts
 distro_site_host: ""
 distro_nginx_image: ""
 distro_php_image: ""
-distro_mysql_image: docker.io/library/mysql:8.0
+distro_mysql_image: docker.io/library/mysql:8.0.46-oraclelinux9
+distro_redis_image: docker.io/library/redis:8.10.4-alpine3.23
 distro_telegram_enabled: false
 distro_telegrambot_image: ""
 distro_telegram_chat_id: ""

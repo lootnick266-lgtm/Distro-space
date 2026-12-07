@@ -93,16 +93,45 @@ def scan_secrets(reports):
             raise RuntimeError('Gitleaks found possible secrets or failed')
 
 
+def trivy_check(args, report, label):
+    result = command(args)
+    report.with_suffix('.log').write_text(result.stderr)
+    high = critical = 0
+    parsed = False
+    if report.exists():
+        try:
+            data = json.loads(report.read_text())
+            parsed = isinstance(data, dict) and 'Results' in data
+            for resource in data.get('Results', []):
+                for field in ['Vulnerabilities', 'Misconfigurations']:
+                    for finding in resource.get(field, []) or []:
+                        if finding.get('Severity') == 'HIGH': high += 1
+                        if finding.get('Severity') == 'CRITICAL': critical += 1
+        except (ValueError, TypeError, AttributeError):
+            parsed = False
+    if high or critical:
+        state = 'findings'
+    elif result.returncode or not parsed:
+        state = 'scanner_error'
+    else:
+        state = 'pass'
+    status = {'label': label, 'state': state, 'exit_code': result.returncode,
+              'high': high, 'critical': critical}
+    report.with_suffix('.status.json').write_text(json.dumps(status, indent=2))
+    print(label + ': ' + state + ' HIGH=' + str(high) + ' CRITICAL=' + str(critical), flush=True)
+    return state == 'pass'
+
+
 def scan_iac(source, rendered, reports):
-    result = command(['trivy', 'config', '--severity', 'HIGH,CRITICAL', '--exit-code', '1',
-                      '--format', 'json', '--output', str(reports / 'trivy-iac.json'), str(source)])
     failures = []
-    if result.returncode: failures.append('source IaC')
-    result = command(['trivy', 'config', '--severity', 'HIGH,CRITICAL', '--exit-code', '1',
-                      '--format', 'json', '--output', str(reports / 'trivy-rendered.json'), str(rendered)])
-    if result.returncode: failures.append('rendered IaC')
-    result = command(['trivy', 'fs', '--scanners', 'vuln', '--severity', 'HIGH,CRITICAL', '--exit-code', '1', '--format', 'json', '--output', str(reports / 'trivy-dependencies.json'), str(source)])
-    if result.returncode: failures.append('dependency vulnerabilities')
+    for name, kind, target, scanners in [
+        ('trivy-iac', 'config', source, []),
+        ('trivy-rendered', 'config', rendered, []),
+        ('trivy-dependencies', 'fs', source, ['--scanners', 'vuln'])]:
+        report = reports / (name + '.json')
+        args = ['trivy', kind] + scanners + ['--severity', 'HIGH,CRITICAL', '--exit-code', '1',
+                '--format', 'json', '--output', str(report), str(target)]
+        if not trivy_check(args, report, name): failures.append(name)
     result = command(['ansible-lint', '-c', str(source / 'security/ansible-lint.yml'),
                       'ansible/site.yml', 'ansible/deploy.yml', 'ansible/harden.yml', 'ansible/validate.yml'], cwd=source)
     # Source snapshot contains no live inventory or credentials.
@@ -119,27 +148,19 @@ def scan_images(work, reports):
     context = work / 'image-context'
     required(['python3', str(ROOT / 'scripts/prepare-build-context.py'), '--output', str(context), '--include-telegram'])
     failed = []
-    for name in ['php', 'nginx', 'telegrambot']:
+    for name in ['php', 'nginx', 'telegrambot', 'mysql', 'redis']:
         image = 'distro-security:' + name
         result = command(['docker', 'build', '--pull', '-f', str(context / ('Dockerfile.' + name)), '-t', image, str(context)], timeout=1200)
+        (reports / ('build-' + name + '.log')).write_text(result.stdout + result.stderr)
         if result.returncode:
             failed.append(name + ' build'); continue
-        result = command(['trivy', 'image', '--image-src', 'docker', '--scanners', 'vuln',
-                          '--severity', 'HIGH,CRITICAL', '--exit-code', '1', '--format', 'json',
-                          '--output', str(reports / ('trivy-image-' + name + '.json')), image])
-        if result.returncode: failed.append(name + ' vulnerabilities or scanner error')
-    # Dependency images also run in production, although they are not built here.
-    base = yaml.safe_load((ROOT / 'k3s/base/kustomization.yaml').read_text())
-    dependencies = set()
-    for filename in ['mysql-statefulset.yaml', 'redis-statefulset.yaml']:
-        document = yaml.safe_load((ROOT / 'k3s/base' / filename).read_text())
-        spec = document['spec']['template']['spec']
-        dependencies.update(c['image'] for c in spec.get('containers', []) + spec.get('initContainers', []))
-    for index, image in enumerate(sorted(dependencies)):
-        result = command(['trivy', 'image', '--image-src', 'remote', '--scanners', 'vuln',
-                          '--severity', 'HIGH,CRITICAL', '--exit-code', '1', '--format', 'json',
-                          '--output', str(reports / ('trivy-dependency-' + str(index) + '.json')), image])
-        if result.returncode: failed.append(image)
+        smoke = command(['python3', 'scripts/smoke-image.py', name, image], timeout=300)
+        (reports / ('smoke-' + name + '.log')).write_text(smoke.stdout + smoke.stderr)
+        if smoke.returncode: failed.append(name + ' smoke test')
+        report = reports / ('trivy-image-' + name + '.json')
+        args = ['trivy', 'image', '--image-src', 'docker', '--scanners', 'vuln',
+                '--severity', 'HIGH,CRITICAL', '--exit-code', '1', '--format', 'json', '--output', str(report), image]
+        if not trivy_check(args, report, name): failed.append(name)
     if failed: raise RuntimeError(', '.join(failed))
 
 
@@ -160,7 +181,7 @@ def scan_policies(rendered, reports):
     rules.write_text(values['customRules']['distro-rules.yaml'])
     result = command(['docker', 'run', '--rm', '--network', 'none', '--cap-drop=ALL',
               '--security-opt=no-new-privileges', '--entrypoint', '/usr/bin/falco', '-v', str(rules) + ':/rules.yaml:ro',
-              'falcosecurity/falco-no-driver:0.45.2', '--validate', '/rules.yaml'])
+              'falcosecurity/falco:0.45.2', '--validate', '/rules.yaml'])
     (reports / 'falco-validation.txt').write_text(result.stdout + result.stderr)
     if result.returncode: failed.append('Falco rules')
     if failed: raise RuntimeError(', '.join(failed))

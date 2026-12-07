@@ -16,68 +16,94 @@ spec:
         app: php
     spec:
       initContainers:
-        - name: wait-for-redis
-          image: distro-php:1.1
-          imagePullPolicy: Never
-          env:
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: redis-secret
-                  key: REDIS_PASSWORD
-          command:
-            - php
-            - -r
-            - |
-              if (!class_exists(Redis::class)) {
-                  fwrite(STDERR, "PHP Redis extension unavailable\n");
-                  exit(1);
-              }
-              $password = getenv('REDIS_PASSWORD');
-              if (!is_string($password) || $password === '') {
-                  fwrite(STDERR, "Redis password unavailable\n");
-                  exit(1);
-              }
-              $deadline = microtime(true) + 120;
-              do {
-                  try {
-                      $redis = new Redis();
-                      if ($redis->connect('redis', 6379, 1.0) && $redis->auth($password) && $redis->ping()) {
-                          exit(0);
-                      }
-                  } catch (Throwable $e) {
-                  }
-                  usleep(250000);
-              } while (microtime(true) < $deadline);
-              fwrite(STDERR, "Redis session backend unavailable\n");
-              exit(1);
+      - name: wait-for-redis
+        image: distro-php:1.1
+        imagePullPolicy: Never
+        env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-secret
+              key: REDIS_PASSWORD
+        command:
+        - php
+        - -r
+        - "if (!class_exists(Redis::class)) {\n    fwrite(STDERR, \"PHP Redis extension\
+          \ unavailable\\n\");\n    exit(1);\n}\n$password = getenv('REDIS_PASSWORD');\n\
+          if (!is_string($password) || $password === '') {\n    fwrite(STDERR, \"\
+          Redis password unavailable\\n\");\n    exit(1);\n}\n$deadline = microtime(true)\
+          \ + 120;\ndo {\n    try {\n        $redis = new Redis();\n        if ($redis->connect('redis',\
+          \ 6379, 1.0) && $redis->auth($password) && $redis->ping()) {\n         \
+          \   exit(0);\n        }\n    } catch (Throwable $e) {\n    }\n    usleep(250000);\n\
+          } while (microtime(true) < $deadline);\nfwrite(STDERR, \"Redis session backend\
+          \ unavailable\\n\");\nexit(1);\n"
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: runtime-tmp
+          mountPath: /tmp
+        resources:
+          requests: &id001
+            cpu: 100m
+            memory: 128Mi
+          limits: &id002
+            cpu: '1'
+            memory: 512Mi
       containers:
-        - name: php
-          image: distro-php:1.1
-          imagePullPolicy: Never
-          ports:
-            - containerPort: 9000
-              name: fpm
-          env:
-            - name: REDIS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: redis-secret
-                  key: REDIS_PASSWORD
-            - name: DB_HOST
-              value: db
-            - name: DB_USER
-              valueFrom:
-                secretKeyRef:
-                  name: mysql-secret
-                  key: MYSQL_USER
-            - name: DB_PASS
-              valueFrom:
-                secretKeyRef:
-                  name: mysql-secret
-                  key: MYSQL_PASSWORD
-            - name: DB_NAME
-              valueFrom:
-                secretKeyRef:
-                  name: mysql-secret
-                  key: MYSQL_DATABASE
+      - name: php
+        image: distro-php:1.1
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 9000
+          name: fpm
+        env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: redis-secret
+              key: REDIS_PASSWORD
+        - name: DB_HOST
+          value: db
+        - name: DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: mysql-secret
+              key: MYSQL_USER
+        - name: DB_PASS
+          valueFrom:
+            secretKeyRef:
+              name: mysql-secret
+              key: MYSQL_PASSWORD
+        - name: DB_NAME
+          valueFrom:
+            secretKeyRef:
+              name: mysql-secret
+              key: MYSQL_DATABASE
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: runtime-tmp
+          mountPath: /tmp
+        resources:
+          requests: *id001
+          limits: *id002
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 82
+        runAsGroup: 82
+        seccompProfile:
+          type: RuntimeDefault
+        fsGroup: 82
+        fsGroupChangePolicy: OnRootMismatch
+      volumes:
+      - name: runtime-tmp
+        emptyDir: {}

@@ -51,6 +51,22 @@ class GateTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError): checks.scan_secrets(reports)
             self.assertNotIn('synthetic-do-not-publish',(reports/'gitleaks.json').read_text())
 
+    def test_trivy_distinguishes_findings_from_scanner_failure(self):
+        for code, data, expected in [
+            (1, {'Results': [{'Vulnerabilities': [{'Severity':'HIGH'}]}]}, 'findings'),
+            (0, {'Results': [{'Misconfigurations': [{'Severity':'CRITICAL'}]}]}, 'findings'),
+            (1, None, 'scanner_error'),
+            (0, {'Results': []}, 'pass')]:
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as tmp:
+                report=Path(tmp)/'trivy.json'
+                if data is not None: report.write_text(json.dumps(data))
+                result=type('Result', (), {'returncode':code,'stderr':'synthetic diagnostic'})()
+                with patch.object(checks,'command',return_value=result):
+                    passed=checks.trivy_check(['trivy'],report,'fixture')
+                self.assertEqual(passed, expected == 'pass')
+                self.assertEqual(json.loads(report.with_suffix('.status.json').read_text())['state'],expected)
+                self.assertEqual(report.with_suffix('.log').read_text(),'synthetic diagnostic')
+
     def test_installer_verifies_before_writing_and_never_extracts_archive_paths(self):
         data=io.BytesIO()
         with tarfile.open(fileobj=data,mode='w:gz') as archive:

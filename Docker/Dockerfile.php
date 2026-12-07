@@ -1,23 +1,17 @@
-FROM php:8.2-fpm
-
-RUN docker-php-ext-install mysqli pdo pdo_mysql \
- && pecl install redis-6.3.0 \
+FROM docker.io/library/php:8.2.36-fpm-alpine3.24
+RUN apk upgrade --no-cache \
+ && apk add --no-cache oniguruma \
+ && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS oniguruma-dev \
+ && docker-php-ext-install -j2 mysqli pdo_mysql mbstring \
+ && curl -fsSL --connect-timeout 10 --max-time 120 https://pecl.php.net/get/redis-6.3.0.tgz -o /tmp/redis-source.tgz \
+ && echo "0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5  /tmp/redis-source.tgz" | sha256sum -c - \
+ && pecl install /tmp/redis-source.tgz \
  && docker-php-ext-enable redis \
- && printf '%s\n' \
-    'session.save_handler = redis' \
-    'session.save_path = "tcp://redis:6379?database=0&prefix=distro_space_session:&timeout=2.5&read_timeout=2.5"' \
-    'session.gc_maxlifetime = 86400' \
-    'session.use_strict_mode = 1' \
-    'session.use_only_cookies = 1' \
-    'session.use_trans_sid = 0' \
-    'redis.session.locking_enabled = 1' \
-    > /usr/local/etc/php/conf.d/redis-session.ini
-
+ && apk del .build-deps \
+ && rm -f /tmp/redis-source.tgz
+COPY ansible/roles/distro/files/php-runtime.ini /usr/local/etc/php/conf.d/distro-runtime.ini
 WORKDIR /var/www/localhost
-
-COPY src/       /var/www/localhost/src/
-COPY public/    /var/www/localhost/public/
-
-RUN sed -i 's/^listen = .*/listen = 0.0.0.0:9000/' /usr/local/etc/php-fpm.d/www.conf
-
+COPY src/ /var/www/localhost/src/
+COPY public/ /var/www/localhost/public/
+USER 82:82
 EXPOSE 9000

@@ -57,6 +57,15 @@ patches:
           metadata:
             annotations:
               distro-space/redis-auth-hash: {{ distro_redis_password | hash('sha256') | to_json }}
+          spec:
+{% if distro_registry_auth_enabled %}
+            imagePullSecrets:
+              - name: registry-credentials
+{% endif %}
+            containers:
+              - name: redis
+                image: {{ distro_redis_image | to_json }}
+                imagePullPolicy: IfNotPresent
   - target:
       kind: StatefulSet
       name: db
@@ -69,6 +78,10 @@ patches:
         template:
           spec:
             automountServiceAccountToken: false
+{% if distro_registry_auth_enabled %}
+            imagePullSecrets:
+              - name: registry-credentials
+{% endif %}
             containers:
               - name: mysql
                 image: {{ distro_mysql_image | to_json }}
