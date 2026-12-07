@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 requireCsrfToken();
+updateSessionActivity();
 
 if (isset($_FILES['csv_file'])) {
     $file = $_FILES['csv_file']['tmp_name'];

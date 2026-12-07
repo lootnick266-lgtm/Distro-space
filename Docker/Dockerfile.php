@@ -6,6 +6,10 @@ RUN docker-php-ext-install mysqli pdo pdo_mysql \
  && printf '%s\n' \
     'session.save_handler = redis' \
     'session.save_path = "tcp://redis:6379?database=0&prefix=distro_space_session:&timeout=2.5&read_timeout=2.5"' \
+    'session.gc_maxlifetime = 86400' \
+    'session.use_strict_mode = 1' \
+    'session.use_only_cookies = 1' \
+    'session.use_trans_sid = 0' \
     'redis.session.locking_enabled = 1' \
     > /usr/local/etc/php/conf.d/redis-session.ini
 

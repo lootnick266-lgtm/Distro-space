@@ -15,6 +15,7 @@ if (!$user->isAdmin()) {
 }
 
 $isAdmin = true;
+if ($_SERVER['REQUEST_METHOD'] === 'GET') updateSessionActivity();
 $csrfToken = csrfToken();
 
 // Получение статистики

@@ -1,8 +1,7 @@
 <?php
+require_once __DIR__ . "/session.php";
 function ensureCsrfSession(): void {
-    if (session_status() !== PHP_SESSION_ACTIVE && !session_start()) {
-        throw new RuntimeException("Unable to start session");
-    }
+    startSession();
 }
 
 function csrfToken(): string {
@@ -20,12 +19,14 @@ function rotateCsrfToken(): string {
 }
 
 function requireCsrfToken(): void {
+    ensureCsrfSession();
     $expected = $_SESSION["csrf_token"] ?? null;
     $provided = $_SERVER["HTTP_X_CSRF_TOKEN"] ?? ($_POST["csrf_token"] ?? "");
     if (!is_string($expected) || !is_string($provided) || !hash_equals($expected, $provided)) {
         http_response_code(403);
-        header("Content-Type: text/plain; charset=utf-8");
-        exit("CSRF token validation failed");
+        header("Content-Type: application/json; charset=utf-8");
+        header("Cache-Control: no-store");
+        exit(json_encode(["success" => false, "code" => "CSRF_INVALID", "message" => "CSRF token validation failed"]));
     }
 }
 ?>

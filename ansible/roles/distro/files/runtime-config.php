@@ -9,7 +9,7 @@ foreach (['DB_HOST', 'DB_USER', 'DB_PASS', 'DB_NAME'] as $name) {
     define($name, $value);
 }
 if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+    require_once __DIR__ . '/session.php'; startSession();
 }
 spl_autoload_register(static function ($name) {
     if (preg_match('/^[A-Za-z][A-Za-z0-9_]*$/D', $name)) {

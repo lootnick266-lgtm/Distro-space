@@ -239,6 +239,7 @@ if ($path === 'chat' && $method === 'POST') {
         exit;
     }
     
+    updateSessionActivity();
     $bot = new ChatBot();
     $result = $bot->processMessage($_SESSION['user_id'], $input['message']);
     echo json_encode($result);
@@ -256,6 +257,7 @@ switch ($method) {
                 echo json_encode(['error' => 'Доступ запрещен']);
                 break;
             }
+            updateSessionActivity();
             $requests = $requestModel->getAllWithUsers();
             echo json_encode($requests);
         } 
@@ -267,6 +269,7 @@ switch ($method) {
                 echo json_encode(['error' => 'Доступ запрещен']);
                 break;
             }
+            updateSessionActivity();
             echo json_encode($req);
         }
         break;
@@ -274,6 +277,7 @@ switch ($method) {
     case 'POST':
         if ($path === 'requests') {
             $input = json_decode(file_get_contents('php://input'), true);
+            updateSessionActivity();
             $result = $requestModel->createRequest($_SESSION['user_id'], $input['message'] ?? '');
             echo json_encode($result);
         }
@@ -288,6 +292,7 @@ switch ($method) {
             }
             $id = (int)$matches[1];
             $input = json_decode(file_get_contents('php://input'), true);
+            updateSessionActivity();
             $result = $requestModel->updateStatus($id, $input['status'] ?? 'new', $input['admin_response'] ?? null);
             echo json_encode(['success' => $result]);
         }
@@ -301,6 +306,7 @@ switch ($method) {
                 break;
             }
             $id = (int)$matches[1];
+            updateSessionActivity();
             $result = $requestModel->delete($id);
             echo json_encode(['success' => $result]);
         }

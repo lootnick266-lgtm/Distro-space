@@ -31,11 +31,13 @@ $logger = new Logger();
 
 $message = '';
 $error = '';
+if ($_SERVER['REQUEST_METHOD'] === 'GET') updateSessionActivity();
 $csrfToken = csrfToken();
 
 // Обработка POST запросов
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     requireCsrfToken();
+    if (in_array($_POST['action'], ['update_status', 'add_rule', 'delete_rule'], true)) updateSessionActivity();
     switch ($_POST['action']) {
         case 'update_status':
             $result = $support->updateStatus(
@@ -140,12 +142,12 @@ $stats = [
 
             <?php if ($message): ?>
             <div class="success-notification">
-                <?php echo $message; ?>
+                <?php echo htmlspecialchars((string)($message), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
             </div>
             <?php endif; ?>
             <?php if ($error): ?>
             <div class="error-notification">
-                <?php echo $error; ?>
+                <?php echo htmlspecialchars((string)($error), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
             </div>
             <?php endif; ?>
 
@@ -204,7 +206,7 @@ $stats = [
                         <?php foreach ($requests as $req): ?>
                         <tr>
                             <td>
-                                <?php echo $req['id']; ?>
+                                <?php echo (int)$req['id']; ?>
                             </td>
                             <td>
                                 <?php echo htmlspecialchars($req['user_name']); ?>
@@ -213,19 +215,19 @@ $stats = [
                                 <?php echo htmlspecialchars(substr($req['message'], 0, 50)); ?>...
                             </td>
                             <td>
-                                <span class="status-badge-<?php echo $req['status']; ?>">
+                                <span class="status-badge-<?php echo htmlspecialchars((string)($req['status']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">
                                     <?php 
                                         $statuses = ['new' => 'Новая', 'in_progress' => 'В работе', 'completed' => 'Завершена'];
-                                        echo $statuses[$req['status']];
+                                        echo htmlspecialchars($statuses[$req['status']] ?? 'Unknown', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                                     ?>
                                 </span>
                             </td>
                             <td>
-                                <?php echo $req['created_at']; ?>
+                                <?php echo htmlspecialchars((string)($req['created_at']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
                             </td>
                             <td>
                                 <form method="POST" style="display:inline-block;"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
-                                    <input type="hidden" name="request_id" value="<?php echo $req['id']; ?>">
+                                    <input type="hidden" name="request_id" value="<?php echo (int)$req['id']; ?>">
                                     <select name="status" onchange="this.form.submit()">
                                         <option value="new" <?php echo $req['status']==='new' ? 'selected' : '' ; ?>
                                             >Новая</option>
@@ -276,7 +278,7 @@ $stats = [
                         <?php foreach ($rules as $rule): ?>
                         <tr>
                             <td>
-                                <?php echo $rule['id']; ?>
+                                <?php echo (int)$rule['id']; ?>
                             </td>
                             <td>
                                 <?php echo htmlspecialchars($rule['keywords']); ?>
@@ -286,7 +288,7 @@ $stats = [
                             </td>
                             <td>
                                 <form method="POST" style="display:inline;"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
-                                    <input type="hidden" name="rule_id" value="<?php echo $rule['id']; ?>">
+                                    <input type="hidden" name="rule_id" value="<?php echo (int)$rule['id']; ?>">
                                     <input type="hidden" name="action" value="delete_rule">
                                     <button type="submit" class="btn-small"
                                         onclick="return confirm('Удалить правило?')">Удалить</button>
@@ -315,7 +317,7 @@ $stats = [
                         <?php foreach ($logs as $log): ?>
                         <tr>
                             <td>
-                                <?php echo $log['id']; ?>
+                                <?php echo (int)$log['id']; ?>
                             </td>
                             <td>
                                 <?php echo htmlspecialchars($log['user_name'] ?? 'Гость'); ?>
@@ -327,7 +329,7 @@ $stats = [
                                 <?php echo htmlspecialchars($log['details'] ?? ''); ?>
                             </td>
                             <td>
-                                <?php echo $log['created_at']; ?>
+                                <?php echo htmlspecialchars((string)($log['created_at']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
                             </td>
                         </tr>
                         <?php endforeach; ?>

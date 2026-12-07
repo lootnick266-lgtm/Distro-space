@@ -151,7 +151,7 @@ async function checkSession() {
         }
         const result = await response.json();
         csrfToken = typeof result.csrf_token === 'string' ? result.csrf_token : csrfToken;
-        console.log('Результат проверки сессии:', result);
+
         
         if (result.logged_in) {
             isLoggedIn = true;
@@ -161,7 +161,6 @@ async function checkSession() {
         }
     } catch (e) {
         console.log('Ошибка проверки сессии:', e);
-        isLoggedIn = false;
     }
 }
 
@@ -241,7 +240,8 @@ function updateUIAfterLogin() {
 
 function logout() {
     fetchAPI('/src/controlls/php/auth.php?action=logout', { method: 'POST' })
-        .then(() => {
+        .then((result) => {
+            if (!result?.success) return;
             csrfToken = '';
             isLoggedIn = false;
             currentUser = null;

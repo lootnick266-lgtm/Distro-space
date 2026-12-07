@@ -39,6 +39,7 @@ switch ($action) {
         if (!empty($result['success'])) {
             $result['csrf_token'] = rotateCsrfToken();
         }
+        persistSession();
         echo json_encode($result);
         break;
         

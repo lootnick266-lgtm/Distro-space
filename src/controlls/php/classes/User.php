@@ -90,7 +90,11 @@ class User extends BaseModel {
             $_SESSION = [];
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['user_name'] = $user['name'];
-            $_SESSION['user_role'] = $user['role'];
+            $_SESSION['user_role'] = $user['role'];
+            $_SESSION['created_at'] = time();
+            $_SESSION['last_activity'] = time();
+            sessionCookie($user['role'] === 'admin' ? 0 : time() + 86400);
+
 
             $logger = new Logger();
             $loginLogged = $logger->log($user['id'], 'login', 'Пользователь вошел в систему');
@@ -143,7 +147,8 @@ class User extends BaseModel {
     }
 
     public function logout() {
-        session_destroy();
+        destroyAppSession();
+
         return ['success' => true];
     }
     

@@ -13,7 +13,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 requireCsrfToken();
-session_write_close();
+updateSessionActivity();
+persistSession();
 ini_set('display_errors', '0');
 
 
