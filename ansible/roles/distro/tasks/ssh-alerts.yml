@@ -1,0 +1,41 @@
+---
+- name: Validate SSH notification mode and target
+  ansible.builtin.assert:
+    that:
+      - distro_ssh_alerts_enabled is boolean
+      - not distro_ssh_alerts_enabled or distro_telegram_enabled
+      - ansible_host | default(inventory_hostname) not in distro_protected_addresses
+    fail_msg: "SSH alerts require the existing Telegram bot and an allowed target."
+
+- name: Ensure SSH notification runtime dependencies exist
+  ansible.builtin.apt:
+    name: [python3, coreutils]
+    state: present
+
+- name: Ensure the private host scripts directory exists
+  ansible.builtin.file:
+    path: "{{ distro_remote_root }}/scripts"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Install the self-contained SSH alert installer
+  ansible.builtin.copy:
+    src: install-ssh-alerts.sh
+    dest: "{{ distro_remote_root }}/scripts/install-ssh-alerts.sh"
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Reconcile persistent SSH notifications without sending a test message
+  ansible.builtin.command:
+    argv:
+      - /bin/bash
+      - "{{ distro_remote_root }}/scripts/install-ssh-alerts.sh"
+      - "{{ '--install' if distro_ssh_alerts_enabled else '--disable' }}"
+  register: distro_ssh_alert_install
+  changed_when: "'changed=1' in distro_ssh_alert_install.stdout"
+  retries: 3
+  delay: 5
+  until: distro_ssh_alert_install.rc == 0

@@ -17,6 +17,9 @@
       - distro_registry_auth_enabled is boolean
       - distro_build_images is boolean
       - distro_monitoring_persistence is boolean
+      - distro_ssh_key_only is boolean
+      - distro_ssh_alerts_enabled is boolean
+      - not distro_ssh_alerts_enabled or distro_telegram_enabled
     fail_msg: "Use one NEW Ubuntu amd64 VM (4+ GiB, swap off). The source VM is protected."
 
 - name: Require explicit site and database identifiers

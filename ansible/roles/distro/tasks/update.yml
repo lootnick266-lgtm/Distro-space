@@ -5,6 +5,9 @@
 - name: Update an existing deployment
   when: not ansible_check_mode
   block:
+    - name: Require verified SSH keys and disable password access
+      ansible.builtin.import_tasks: ssh-access.yml
+
     - name: Require existing database and monitoring credentials without reading values
       ansible.builtin.command:
         argv: "{{ distro_kubectl + ['-n', item.namespace, 'get', 'secret', item.name, '-o', 'name'] }}"
@@ -63,6 +66,9 @@
 
     - name: Configure long-lived Cloudflare bans for Grafana login failures
       ansible.builtin.import_tasks: grafana-protection.yml
+
+    - name: Reconcile persistent host SSH notifications
+      ansible.builtin.import_tasks: ssh-alerts.yml
 
     - name: Verify the deployed release
       ansible.builtin.import_tasks: verify.yml

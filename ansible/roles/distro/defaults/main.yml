@@ -49,3 +49,8 @@ distro_kubectl: [/usr/local/bin/k3s, kubectl, --kubeconfig, "{{ distro_kubeconfi
 
 # CI updates existing resources and never provisions or restores a database.
 distro_update_only: false
+
+# SSH key-only access is applied only after a fresh public-key login succeeds.
+distro_ssh_key_only: true
+# Reuse the existing bot; no Telegram credentials are installed on the host.
+distro_ssh_alerts_enabled: "{{ distro_telegram_enabled }}"

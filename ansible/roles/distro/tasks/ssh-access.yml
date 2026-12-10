@@ -1,0 +1,137 @@
+---
+- name: Manage SSH access through verified public-key connections
+  when: distro_ssh_key_only | bool
+  block:
+    - name: Require an explicit SSH inventory user and an unprotected target
+      ansible.builtin.assert:
+        that:
+          - ansible_connection | default('ssh') in ['ssh', 'smart']
+          - ansible_user | default(ansible_ssh_user | default('')) | length > 0
+          - ansible_host | default(inventory_hostname) not in distro_protected_addresses
+        fail_msg: "SSH key-only setup requires the SSH connection plugin, an explicit inventory user and an allowed target."
+
+    - name: Validate the existing SSH configuration before any edits
+      ansible.builtin.command:
+        argv: [/usr/sbin/sshd, -t]
+      changed_when: false
+
+    - name: Prove a fresh public-key login before disabling passwords
+      ansible.builtin.command:
+        argv: [/usr/bin/true]
+      become: false
+      changed_when: false
+      vars:
+        ansible_ssh_args: >-
+          -C -o ControlMaster=no -o ControlPath=none -o BatchMode=yes
+          -o PreferredAuthentications=publickey -o PasswordAuthentication=no
+          -o KbdInteractiveAuthentication=no
+
+    - name: Inspect the SSH drop-in before managing it
+      ansible.builtin.stat:
+        path: /etc/ssh/sshd_config.d/00-distro-key-only.conf
+      register: distro_ssh_previous
+
+    - name: Refuse to replace an unexpected SSH drop-in object
+      ansible.builtin.assert:
+        that:
+          - not distro_ssh_previous.stat.exists or distro_ssh_previous.stat.isreg | default(false)
+        fail_msg: "The managed SSH drop-in must be absent or a regular file."
+
+    - name: Apply SSH policy with configuration validation and rollback
+      block:
+        - name: Install the public-key-only SSH policy
+          ansible.builtin.copy:
+            dest: /etc/ssh/sshd_config.d/00-distro-key-only.conf
+            owner: root
+            group: root
+            mode: '0644'
+            backup: true
+            content: |
+              PubkeyAuthentication yes
+              PasswordAuthentication no
+              KbdInteractiveAuthentication no
+              AuthenticationMethods publickey
+              PermitRootLogin prohibit-password
+          register: distro_ssh_policy
+
+        - name: Validate the complete SSH configuration including all drop-ins
+          ansible.builtin.command:
+            argv: [/usr/sbin/sshd, -t]
+          changed_when: false
+
+        - name: Read effective global SSH settings before reload
+          ansible.builtin.command:
+            argv: [/usr/sbin/sshd, -T]
+          register: distro_ssh_effective
+          changed_when: false
+
+        - name: Require the effective key-only policy
+          ansible.builtin.assert:
+            that:
+              - "'pubkeyauthentication yes' in distro_ssh_effective.stdout_lines"
+              - "'passwordauthentication no' in distro_ssh_effective.stdout_lines"
+              - "'kbdinteractiveauthentication no' in distro_ssh_effective.stdout_lines"
+              - "'authenticationmethods publickey' in distro_ssh_effective.stdout_lines"
+              - "'permitrootlogin prohibit-password' in distro_ssh_effective.stdout_lines or 'permitrootlogin without-password' in distro_ssh_effective.stdout_lines"
+            fail_msg: "An earlier setting overrides the SSH drop-in; refusing to reload."
+
+        - name: Reload SSH only when its managed configuration changed
+          ansible.builtin.systemd_service:
+            name: ssh
+            state: reloaded
+          when: distro_ssh_policy.changed
+
+        - name: Prove another fresh key login after the SSH reload
+          ansible.builtin.command:
+            argv: [/usr/bin/true]
+          become: false
+          changed_when: false
+          ignore_unreachable: true
+          register: distro_ssh_after_reload
+          vars:
+            ansible_ssh_args: >-
+              -C -o ControlMaster=no -o ControlPath=none -o BatchMode=yes
+              -o PreferredAuthentications=publickey -o PasswordAuthentication=no
+              -o KbdInteractiveAuthentication=no
+          when: distro_ssh_policy.changed
+
+        - name: Turn a failed fresh SSH connection into a rollback-triggering failure
+          ansible.builtin.assert:
+            that:
+              - not (distro_ssh_after_reload.unreachable | default(false))
+              - distro_ssh_after_reload.rc | default(1) == 0
+            fail_msg: "A fresh SSH key login failed after reload; restoring the previous drop-in."
+          when: distro_ssh_policy.changed
+      rescue:
+        - name: Restore the previous SSH drop-in when a backup exists
+          ansible.builtin.copy:
+            src: "{{ distro_ssh_policy.backup_file }}"
+            dest: /etc/ssh/sshd_config.d/00-distro-key-only.conf
+            remote_src: true
+            owner: root
+            group: root
+            mode: '0644'
+          when: distro_ssh_policy.backup_file is defined
+
+        - name: Remove only a newly created failed SSH drop-in
+          ansible.builtin.file:
+            path: /etc/ssh/sshd_config.d/00-distro-key-only.conf
+            state: absent
+          when:
+            - not distro_ssh_previous.stat.exists
+            - distro_ssh_policy.changed | default(false)
+
+        - name: Validate the restored SSH configuration
+          ansible.builtin.command:
+            argv: [/usr/sbin/sshd, -t]
+          changed_when: false
+
+        - name: Reload the restored SSH configuration
+          ansible.builtin.systemd_service:
+            name: ssh
+            state: reloaded
+          when: distro_ssh_policy.changed | default(false)
+
+        - name: Stop deployment after the SSH policy failure
+          ansible.builtin.fail:
+            msg: "SSH key-only setup failed. The changed drop-in was restored or removed; inspect SSH settings before retrying."

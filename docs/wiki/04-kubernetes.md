@@ -26,7 +26,75 @@ k3s — облегчённый дистрибутив Kubernetes для упра
 | NetworkPolicy | Ограничивает, какие Pod могут обмениваться трафиком |
 | Kustomization | Собирает базовые YAML-ресурсы и подстановки образов |
 
-В базовых манифестах предусмотрены несколько реплик Nginx и по одной реплике PHP, MySQL и Telegram bot. Это состояние манифестов, а не обещание высокой доступности на случай отказа узла.
+В базовых манифестах предусмотрены две реплики Nginx и по одной реплике PHP, MySQL, Redis и Telegram bot. Это состояние манифестов, а не обещание высокой доступности на случай отказа узла.
+
+## Ресурсы приложения в k3s
+
+Это ER-схема Kubernetes-ресурсов в namespace `distro-space`.
+
+~~~mermaid
+erDiagram
+    NAMESPACE ||--o{ DEPLOYMENT : "содержит"
+    NAMESPACE ||--o{ STATEFULSET : "содержит"
+    NAMESPACE ||--o{ SERVICE : "содержит"
+    NAMESPACE ||--o{ INGRESS : "содержит"
+    NAMESPACE ||--o{ SECRET : "содержит"
+
+    DEPLOYMENT ||--o{ REPLICASET : "управляет"
+    REPLICASET ||--o{ POD : "создаёт"
+    STATEFULSET ||--o{ POD : "управляет"
+    POD ||--|{ CONTAINER : "содержит"
+    CONTAINER }o--|| IMAGE : "запускает"
+
+    SERVICE }o--o{ POD : "выбирает"
+    INGRESS ||--|| SERVICE : "направляет к"
+    STATEFULSET ||--o{ PVC : "создаёт запрос"
+    POD }o--o{ PVC : "монтирует"
+    POD }o--o{ SECRET : "использует"
+
+    NAMESPACE {
+        string name "distro-space"
+    }
+    DEPLOYMENT {
+        string names "nginx, php, telegrambot"
+        int nginxReplicas "2"
+        int phpReplicas "1"
+        int telegrambotReplicas "1"
+    }
+    STATEFULSET {
+        string names "db, redis"
+        int replicas "1 each"
+    }
+    POD {
+        string names "nginx, php, telegrambot, db-0, redis-0"
+    }
+    CONTAINER {
+        string names "nginx, php-fpm, telegrambot, mysql, redis"
+    }
+    SERVICE {
+        string names "nginx, php, db, redis, telegrambot"
+        string type "ClusterIP"
+    }
+    INGRESS {
+        string name "distro-space"
+        string class "traefik"
+        string backend "nginx"
+        string host "задаётся при развёртывании"
+    }
+    SECRET {
+        string names "mysql credentials, telegram bot credentials"
+    }
+    PVC {
+        string names "db-data-db-0, redis-data-redis-0"
+        string size "5Gi MySQL, 1Gi Redis"
+        string storageClass "local-path"
+    }
+    IMAGE {
+        string release "локальный тег или src-<content fingerprint>"
+    }
+~~~
+
+В локальных манифестах и на VPS могут использоваться разные имена образов: локальная VM работает с подготовленными локальными образами, а Deploy собирает и публикует для VPS образы с тегом на основе fingerprint исходников.
 
 ## Как применяются манифесты
 
@@ -72,17 +140,42 @@ flowchart LR
     Alertmanager["Alertmanager"] -->|webhook| Bot
 ~~~
 
-Для namespace приложения настроена политика по умолчанию, запрещающая входящий и исходящий трафик. Отдельные правила разрешают необходимую связь:
+## Сетевые ограничения приложения
 
-- Traefik и проверки доступности обращаются к Nginx;
-- Nginx передаёт PHP-запросы PHP-FPM;
-- PHP и экспортёр MySQL обращаются к базе;
-- PHP обращается к Redis за серверными сессиями;
-- PHP и Alertmanager отправляют события Telegram bot;
-- разрешены DNS-запросы;
-- Telegram bot может обращаться к внешнему API уведомлений.
+NetworkPolicy в `distro-space` по умолчанию закрывают входящий и исходящий трафик подов. В таблице перечислены разрешённые связи внутри кластера; DNS разрешён всем подам, а для Telegram bot отдельно открыт исходящий HTTPS.
 
-Правила задают направления между компонентами, а не открывают каждый сервис наружу. Файлы правил находятся в k3s/base/networkpolicy-*.yaml.
+| Источник | Назначение | Тип связи |
+| --- | --- | --- |
+| kube-system / Traefik | distro-space / Nginx | Входящий веб-трафик |
+| monitoring / Nginx Exporter | distro-space / Nginx | Сбор метрик |
+| monitoring / Blackbox Exporter | distro-space / Nginx | Проверка доступности |
+| distro-space / Nginx | distro-space / PHP-FPM | Обработка PHP-запросов |
+| distro-space / PHP-FPM | distro-space / MySQL | Работа с данными |
+| distro-space / PHP-FPM | distro-space / Redis | Серверные сессии |
+| monitoring / MySQL Exporter | distro-space / MySQL | Сбор метрик |
+| monitoring / Blackbox Exporter | distro-space / MySQL | Проверка доступности |
+| monitoring / Alertmanager | distro-space / Telegram bot | Webhook алертов |
+| distro-space / PHP-FPM | distro-space / Telegram bot | События приложения |
+| distro-space / все поды | CoreDNS в kube-system | Разрешение имён |
+
+Telegram bot может отправлять HTTPS-запросы на публичные IPv4-адреса; локальные, частные и служебные диапазоны исключены. NetworkPolicy не фильтрует это соединение по доменному имени Telegram и не задаёт отдельные разрешения IPv6.
+
+NetworkPolicy ограничивает трафик подов приложения, но не заменяет firewall узла и правила доступа к NodePort. Namespace `monitoring` и `kube-system` этими политиками не изолируются. Исходящая почта из PHP сейчас не настроена.
+
+Файлы политик включены в [k3s/base/kustomization.yaml](../../k3s/base/kustomization.yaml). Если применять их вручную, сначала добавь разрешающие правила, затем default deny:
+
+~~~bash
+kubectl apply -f k3s/base/networkpolicy-allow.yaml
+kubectl apply -f k3s/base/networkpolicy-default-deny.yaml
+~~~
+
+Удаление этих двух наборов правил возвращает namespace к прежнему состоянию без изоляции:
+
+~~~bash
+kubectl delete --ignore-not-found=true \
+  -f k3s/base/networkpolicy-default-deny.yaml \
+  -f k3s/base/networkpolicy-allow.yaml
+~~~
 
 ## Хранилище и перезапуски
 

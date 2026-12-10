@@ -17,6 +17,8 @@
     - name: Enable Fail2ban
       ansible.builtin.import_tasks: hardening.yml
       tags: [bootstrap]
+    - name: Require verified SSH keys and disable password access
+      ansible.builtin.import_tasks: ssh-access.yml
     - name: Bootstrap k3s and Helm
       ansible.builtin.import_tasks: bootstrap.yml
       tags: [bootstrap]
@@ -28,5 +30,7 @@
       ansible.builtin.import_tasks: application.yml
     - name: Deploy monitoring from existing configuration
       ansible.builtin.import_tasks: monitoring.yml
+    - name: Reconcile persistent host SSH notifications
+      ansible.builtin.import_tasks: ssh-alerts.yml
     - name: Verify runtime availability
       ansible.builtin.import_tasks: verify.yml

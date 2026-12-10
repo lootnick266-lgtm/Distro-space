@@ -64,3 +64,31 @@ Traefik access log настраивается так, чтобы дать Fail2b
 Фактические адресные диапазоны Cloudflare и секреты API хранятся в настройках окружения и в Wiki не публикуются.
 
 Ansible меняет отдельный Pod только при изменении его образа или Pod template. Для Blackbox Exporter в Pod template включён fingerprint его ConfigMap: изменение probe-настроек запускает его rollout, неизменная конфигурация не трогает Pod.
+
+## Дашборды Grafana
+
+| Экспортер или сервис | ID дашборда |
+| --- | ---: |
+| Node Exporter | 1860 |
+| cAdvisor | 14282 |
+| Nginx Exporter | 12708 |
+| MySQL Exporter | 7362 |
+| Blackbox Exporter | 13659 |
+| Alertmanager | 13895 |
+| Prometheus | 3662 |
+| K3s cluster monitoring | 15282 |
+
+## Правила и проверка Go-бота
+
+Правила приложения находятся в [k3s/monitoring/distro-space-alerts.yaml](../../k3s/monitoring/distro-space-alerts.yaml), маршрутизация — в [k3s/monitoring/alertmanager-config.yml](../../k3s/monitoring/alertmanager-config.yml), Go-код бота — в [Alerts/TelegramAlertBot.go](../../Alerts/TelegramAlertBot.go).
+
+Алерты и сообщения о восстановлении отправляются на русском. Сейчас настроены правила для недоступности сайта и MySQL, проблем целей мониторинга, остановки контейнера и частых перезапусков.
+
+Локальные Go-тесты:
+
+~~~bash
+cd Alerts
+GOPROXY=off GOSUMDB=off go test ./...
+~~~
+
+Постоянные уведомления об открытии SSH-сессий на VPS используют того же бота. Их установка, очередь и проверка доставки описаны в [разделе SSH](06-build-and-deploy.md#ssh-на-vps).
