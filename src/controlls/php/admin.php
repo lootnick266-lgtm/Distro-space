@@ -27,7 +27,6 @@ if (!$user->isLoggedIn() || !$user->isAdmin()) {
 // Обработка действий
 $support = new SupportRequest();
 $kb = new KnowledgeBase();
-$logger = new Logger();
 
 $message = '';
 $error = '';
@@ -71,7 +70,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 // Получение данных
 $requests = $support->getAllWithUsers();
 $rules = $kb->getAll();
-$logs = $logger->getAllLogs();
 
 $new_count = 0;
 $completed_count = 0;
@@ -100,8 +98,7 @@ $stats = [
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Панель управления — Distro.space</title>
     <link rel="icon" id="siteFavicon" href="/assets/images/site-logo-light.jpg" data-light-href="/assets/images/site-logo-light.jpg" data-dark-href="/assets/images/site-logo-dark.jpg" type="image/jpeg">
-    <link rel="stylesheet" href="/TechSupport/style.css?v=admin-1">
-    <link rel="stylesheet" href="/TechSupport/admin/admin-database.css?v=1">
+    <link rel="stylesheet" href="/TechSupport/style.css?v=admin-shared-1">
     <link rel="stylesheet" href="/TechSupport/assets/fontawesome/css/fontawesome.min.css">
     <link rel="stylesheet" href="/TechSupport/assets/fontawesome/css/solid.min.css">
 
@@ -183,7 +180,7 @@ $stats = [
             <div class="admin-tabs">
                 <button class="tab-btn active" data-tab="requests">Заявки</button>
                 <button class="tab-btn" data-tab="knowledge">База знаний бота</button>
-                <button class="tab-btn" data-tab="logs">Логи действий</button>
+                <button class="tab-btn" data-tab="logs">Журнал</button>
                 <button class="tab-btn" data-tab="database">База данных</button>
                 <button class="tab-btn" data-tab="export">Экспорт/Импорт</button>
             </div>
@@ -300,41 +297,39 @@ $stats = [
                 </table></div>
             </div>
 
-            <!-- Вкладка: Логи -->
+            <!-- Журнал: входы и чаты -->
             <div id="tab-logs" class="tab-content">
-                <h2>Логи действий пользователей</h2>
-                <div class="admin-table-wrap"><table class="admin-table">
-                    <thead>
-                        <tr>
-                            <th>ID</th>
-                            <th>Пользователь</th>
-                            <th>Действие</th>
-                            <th>Детали</th>
-                            <th>Дата</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($logs as $log): ?>
-                        <tr>
-                            <td>
-                                <?php echo (int)$log['id']; ?>
-                            </td>
-                            <td>
-                                <?php echo htmlspecialchars($log['user_name'] ?? 'Гость'); ?>
-                            </td>
-                            <td>
-                                <?php echo htmlspecialchars($log['action']); ?>
-                            </td>
-                            <td>
-                                <?php echo htmlspecialchars($log['details'] ?? ''); ?>
-                            </td>
-                            <td>
-                                <?php echo htmlspecialchars((string)($log['created_at']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
-                            </td>
-                        </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table></div>
+                <h2>Журнал</h2>
+                <p class="journal-description">Входы и переписка за последние 30 дней. Один чат — один пользователь.</p>
+                <div class="journal-toolbar">
+                    <div class="journal-tabs" role="tablist" aria-label="Разделы журнала">
+                        <button id="journal-logins-tab" class="journal-tab" type="button" role="tab" aria-selected="true" aria-controls="journal-logins-panel" data-journal-tab="logins">Входы</button>
+                        <button id="journal-chats-tab" class="journal-tab" type="button" role="tab" aria-selected="false" aria-controls="journal-chats-panel" tabindex="-1" data-journal-tab="chats">Чаты</button>
+                    </div>
+                    <button id="journal-refresh" class="journal-button" type="button">Обновить</button>
+                </div>
+                <div id="journal-status" class="journal-status" role="status" aria-live="polite"></div>
+                <section id="journal-logins-panel" role="tabpanel" aria-labelledby="journal-logins-tab">
+                    <div class="admin-table-wrap"><table class="admin-table">
+                        <thead><tr><th>ID события</th><th>Пользователь</th><th>ID пользователя</th><th>Дата и время входа</th></tr></thead>
+                        <tbody id="journal-login-rows"></tbody>
+                    </table></div>
+                </section>
+                <section id="journal-chats-panel" role="tabpanel" aria-labelledby="journal-chats-tab" hidden>
+                    <div id="journal-chats" class="journal-chats"></div>
+                </section>
+                <button id="journal-list-more" class="journal-button journal-more" type="button" hidden>Загрузить ещё</button>
+                <section id="journal-chat-view" aria-labelledby="journal-chat-title" hidden>
+                    <div class="journal-chat-head">
+                        <button id="journal-back" class="journal-button" type="button">К списку чатов</button>
+                        <h3 id="journal-chat-title" tabindex="-1"></h3>
+                    </div>
+                    <p class="journal-description">История общения с ботом. Просмотр доступен только администратору.</p>
+                    <div class="journal-chat-window">
+                        <button id="journal-messages-more" class="journal-button journal-more" type="button" hidden>Загрузить предыдущие сообщения</button>
+                        <div id="journal-messages" class="journal-messages" role="region" aria-label="Переписка с ботом" tabindex="0"></div>
+                    </div>
+                </section>
             </div>
 
             <!-- Database tab -->
@@ -392,7 +387,6 @@ $stats = [
                     <dl id="admdb-detail-body" class="admdb-detail-fields"></dl>
                 </section>
             </div>
-            <script src="/TechSupport/admin/admin-database.js" defer></script>
 
             <!-- Export / import tab -->
             <div id="tab-export" class="tab-content">
@@ -432,39 +426,8 @@ $stats = [
         <div class="footer-bottom"><p class="footer-copyright">DISTRO.SPACE / ADMIN CONSOLE</p></div>
     </footer>
 
-    <script>
-        (() => {
-            const button = document.getElementById('themeToggle');
-            const favicon = document.getElementById('siteFavicon');
-            const applyTheme = theme => {
-                const dark = theme === 'dark';
-                document.body.classList.toggle('dark-theme', dark);
-                button.setAttribute('aria-pressed', String(dark));
-                button.setAttribute('aria-label', dark ? 'Включить светлую тему' : 'Включить тёмную тему');
-                button.innerHTML = `<i class="fas fa-${dark ? 'sun' : 'moon'}" aria-hidden="true"></i><span>${dark ? 'СВЕТЛАЯ' : 'ТЁМНАЯ'}</span>`;
-                favicon.href = dark ? favicon.dataset.darkHref : favicon.dataset.lightHref;
-            };
-            const saved = localStorage.getItem('theme');
-            applyTheme(saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-            button.addEventListener('click', () => {
-                const next = document.body.classList.contains('dark-theme') ? 'light' : 'dark';
-                localStorage.setItem('theme', next);
-                applyTheme(next);
-            });
-            window.addEventListener('storage', event => {
-                if (event.key === 'theme') applyTheme(event.newValue || 'light');
-            });
-        })();
+    <script src="/TechSupport/script.js?v=admin-shared-1" defer></script>
 
-        document.querySelectorAll('.tab-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-                document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
-                btn.classList.add('active');
-                document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
-            });
-        });
-    </script>
 </body>
 
 </html>

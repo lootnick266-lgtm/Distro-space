@@ -22,9 +22,7 @@ class ChatBot extends BaseModel {
             'bot_response' => $bot_response
         ]);
         
-        // Логирование
-        $logger = new Logger();
-        $logger->log($user_id, 'chat_message', "Сообщение: $user_message");
+        // Chat content is stored once in chat_messages; the admin journal reads it there.
         
         return [
             'success' => true,

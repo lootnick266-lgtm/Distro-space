@@ -1,3 +1,7 @@
+// Support page: initialize only where the chat interface exists.
+(() => {
+    if (!document.getElementById('messagesList')) return;
+
 //   1. Глобальные переменные и состояние
 let isLoggedIn = false;
 let currentUser = null;
@@ -790,3 +794,585 @@ if (showMoreBtn && moreTipsList) {
 
 window.addEventListener('pageshow', checkSession);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSession(); });
+})();
+
+// Admin page: theme, tabs, database and journal.
+(() => {
+    if (!document.body.classList.contains('admin-page')) return;
+
+(() => {
+    const button = document.getElementById('themeToggle');
+    const favicon = document.getElementById('siteFavicon');
+    const applyTheme = theme => {
+        const dark = theme === 'dark';
+        document.body.classList.toggle('dark-theme', dark);
+        button.setAttribute('aria-pressed', String(dark));
+        button.setAttribute('aria-label', dark ? 'Включить светлую тему' : 'Включить тёмную тему');
+        button.innerHTML = `<i class="fas fa-${dark ? 'sun' : 'moon'}" aria-hidden="true"></i><span>${dark ? 'СВЕТЛАЯ' : 'ТЁМНАЯ'}</span>`;
+        favicon.href = dark ? favicon.dataset.darkHref : favicon.dataset.lightHref;
+    };
+    const saved = localStorage.getItem('theme');
+    applyTheme(saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+    button.addEventListener('click', () => {
+        const next = document.body.classList.contains('dark-theme') ? 'light' : 'dark';
+        localStorage.setItem('theme', next);
+        applyTheme(next);
+    });
+    window.addEventListener('storage', event => {
+        if (event.key === 'theme') applyTheme(event.newValue || 'light');
+    });
+})();
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    });
+});
+
+(() => {
+    const apiUrl = '/src/controlls/php/api.php?route=admin_database';
+    const tableSelect = document.getElementById('admdb-table');
+    if (!tableSelect) return;
+    const searchInput = document.getElementById('admdb-search');
+    const filterSelect = document.getElementById('admdb-filter');
+    const filterValueWrap = document.getElementById('admdb-filter-value-wrap');
+    const filterValueInput = document.getElementById('admdb-filter-value');
+    const limitSelect = document.getElementById('admdb-limit');
+    const tableHead = document.getElementById('admdb-head');
+    const tableBody = document.getElementById('admdb-body');
+    const status = document.getElementById('admdb-status');
+    const pageLabel = document.getElementById('admdb-page-label');
+    const pageLabelBottom = document.getElementById('admdb-page-label-bottom');
+    const previousButton = document.getElementById('admdb-previous');
+    const nextButton = document.getElementById('admdb-next');
+    const previousButtonBottom = document.getElementById('admdb-previous-bottom');
+    const nextButtonBottom = document.getElementById('admdb-next-bottom');
+    const detailView = document.getElementById('admdb-detail');
+    const tableView = document.getElementById('admdb-table-view');
+    const detailTitle = document.getElementById('admdb-detail-title');
+    const detailBody = document.getElementById('admdb-detail-body');
+    const closeDetail = document.getElementById('admdb-close-detail');
+    const searchButton = document.getElementById('admdb-search-button');
+    const applyFilterButton = document.getElementById('admdb-apply-filter');
+    const resetButton = document.getElementById('admdb-reset');
+
+    let tables = [];
+    let selectedTable = null;
+    let page = 1;
+    let total = 0;
+    let sort = 'id';
+    let direction = 'DESC';
+    let requestVersion = 0;
+    let initialized = false;
+
+    function setStatus(message, isError = false) {
+        status.textContent = message;
+        status.classList.toggle('is-error', isError);
+    }
+
+    async function request(params) {
+        const url = new URL(apiUrl, window.location.origin);
+        Object.entries(params).forEach(([key, value]) => {
+            if (value !== '' && value !== null && value !== undefined) url.searchParams.set(key, value);
+        });
+        const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+        let result;
+        try { result = await response.json(); } catch (_) { throw new Error('Сервер вернул некорректный ответ.'); }
+        if (!response.ok) throw new Error(result.error || 'Не удалось получить данные.');
+        return result;
+    }
+
+    function selectedFilterMetadata() {
+        return selectedTable?.filters.find(item => item.name === filterSelect.value) || null;
+    }
+
+    function renderFilterValue() {
+        const metadata = selectedFilterMetadata();
+        filterValueWrap.replaceChildren();
+        if (!metadata) {
+            filterValueWrap.hidden = true;
+            return;
+        }
+        filterValueWrap.hidden = false;
+        const caption = document.createElement('span');
+        caption.textContent = 'Значение фильтра';
+        filterValueWrap.append(caption);
+        if (Array.isArray(metadata.values)) {
+            const select = document.createElement('select');
+            select.id = 'admdb-filter-value';
+            select.className = 'admdb-control';
+            const empty = document.createElement('option');
+            empty.value = '';
+            empty.textContent = 'Любое значение';
+            select.append(empty);
+            metadata.values.forEach(value => {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = value;
+                select.append(option);
+            });
+            filterValueWrap.append(select);
+        } else {
+            const input = document.createElement('input');
+            input.id = 'admdb-filter-value';
+            input.className = 'admdb-control';
+            input.type = 'text';
+            input.maxLength = 120;
+            input.placeholder = 'Точное значение';
+            filterValueWrap.append(input);
+        }
+    }
+
+    async function loadTables() {
+        setStatus('Загружаю список таблиц…');
+        try {
+            const result = await request({ mode: 'tables' });
+            tables = result.tables;
+            tableSelect.replaceChildren();
+            tables.forEach(item => {
+                const option = document.createElement('option');
+                option.value = item.name;
+                option.textContent = item.label;
+                tableSelect.append(option);
+            });
+            selectedTable = tables[0] || null;
+            if (!selectedTable) {
+                setStatus('Нет доступных таблиц.');
+                return;
+            }
+            tableSelect.value = selectedTable.name;
+            configureFilters();
+            await loadRows();
+        } catch (error) {
+            setStatus(error.message, true);
+        }
+    }
+
+    function configureFilters() {
+        filterSelect.replaceChildren();
+        const empty = document.createElement('option');
+        empty.value = '';
+        empty.textContent = 'Без фильтра';
+        filterSelect.append(empty);
+        (selectedTable?.filters || []).forEach(item => {
+            const option = document.createElement('option');
+            option.value = item.name;
+            option.textContent = item.label;
+            filterSelect.append(option);
+        });
+        filterSelect.value = '';
+        renderFilterValue();
+    }
+
+    async function loadRows() {
+        if (!selectedTable) return;
+        const version = ++requestVersion;
+        detailView.hidden = true;
+        tableView.hidden = false;
+        setStatus('Загружаю записи…');
+        const params = {
+            mode: 'rows', table: selectedTable.name, page,
+            limit: limitSelect.value, sort, direction,
+            q: searchInput.value.trim(), filter: filterSelect.value,
+            value: document.getElementById('admdb-filter-value')?.value || ''
+        };
+        try {
+            const result = await request(params);
+            if (version !== requestVersion) return;
+            total = result.total;
+            renderRows(result.columns, result.rows);
+            const pages = Math.max(1, Math.ceil(total / result.limit));
+            const pageSummary = `Страница ${page} из ${pages} · записей: ${total}`;
+            pageLabel.textContent = pageSummary;
+            pageLabelBottom.textContent = pageSummary;
+            [previousButton, previousButtonBottom].forEach(button => button.disabled = page <= 1);
+            [nextButton, nextButtonBottom].forEach(button => button.disabled = page >= pages);
+            setStatus(total ? `Показаны записи ${((page - 1) * result.limit) + 1}–${Math.min(page * result.limit, total)}.` : 'Записей нет.');
+        } catch (error) {
+            if (version === requestVersion) setStatus(error.message, true);
+        }
+    }
+
+    function renderRows(columns, rows) {
+        tableHead.replaceChildren();
+        tableBody.replaceChildren();
+        const headerRow = document.createElement('tr');
+        columns.forEach(column => {
+            const th = document.createElement('th');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'admdb-sort';
+            const columnInfo = selectedTable.columns.find(item => item.name === column);
+            button.textContent = columnInfo?.label || column;
+            button.setAttribute('aria-label', `Сортировать по полю ${column}`);
+            if (selectedTable.sort?.includes(column)) {
+                button.textContent += sort === column ? (direction === 'ASC' ? ' ▲' : ' ▼') : ' ↕';
+                button.addEventListener('click', () => {
+                    if (sort === column) direction = direction === 'ASC' ? 'DESC' : 'ASC';
+                    else { sort = column; direction = 'ASC'; }
+                    page = 1;
+                    loadRows();
+                });
+            } else {
+                button.disabled = true;
+            }
+            th.append(button);
+            headerRow.append(th);
+        });
+        const actionHeading = document.createElement('th');
+        actionHeading.textContent = 'Действие';
+        headerRow.append(actionHeading);
+        tableHead.append(headerRow);
+
+        if (!rows.length) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = columns.length + 1;
+            td.className = 'admdb-empty';
+            td.textContent = 'Нет записей по заданным условиям.';
+            tr.append(td);
+            tableBody.append(tr);
+            return;
+        }
+        rows.forEach(row => {
+            const tr = document.createElement('tr');
+            columns.forEach(column => {
+                const td = document.createElement('td');
+                const value = row[column];
+                const text = value === null || value === undefined ? '—' : String(value);
+                td.textContent = text.length > 220 ? `${text.slice(0, 220)}…` : text;
+                if (text.length > 220) td.title = text;
+                if (['message', 'bot_response', 'admin_response', 'answer_text', 'details'].includes(column)) td.classList.add('admdb-long-value');
+                tr.append(td);
+            });
+            const actionCell = document.createElement('td');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'admdb-view';
+            button.textContent = 'Просмотр';
+            button.addEventListener('click', () => openRecord(row.id));
+            actionCell.append(button);
+            tr.append(actionCell);
+            tableBody.append(tr);
+        });
+    }
+
+    async function openRecord(id) {
+        const version = ++requestVersion;
+        setStatus('Загружаю запись…');
+        try {
+            const result = await request({ mode: 'record', table: selectedTable.name, id });
+            if (version !== requestVersion) return;
+            detailBody.replaceChildren();
+            result.record.forEach(field => {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'admdb-detail-field';
+                const name = document.createElement('dt');
+                name.textContent = field.label;
+                const value = document.createElement('dd');
+                value.textContent = field.value === null ? '—' : String(field.value);
+                wrapper.append(name, value);
+                detailBody.append(wrapper);
+            });
+            detailTitle.textContent = `${selectedTable.label} · ID ${id}`;
+            tableView.hidden = true;
+            detailView.hidden = false;
+            setStatus('');
+        } catch (error) {
+            if (version === requestVersion) setStatus(error.message, true);
+        }
+    }
+
+    function openDatabaseTab() {
+        if (!initialized) {
+            initialized = true;
+            loadTables();
+        }
+    }
+
+    document.querySelector('[data-tab="database"]')?.addEventListener('click', openDatabaseTab);
+    tableSelect.addEventListener('change', () => {
+        selectedTable = tables.find(item => item.name === tableSelect.value) || null;
+        sort = 'id';
+        direction = 'DESC';
+        page = 1;
+        configureFilters();
+        loadRows();
+    });
+    filterSelect.addEventListener('change', renderFilterValue);
+    searchButton.addEventListener('click', () => { page = 1; loadRows(); });
+    searchInput.addEventListener('keydown', event => { if (event.key === 'Enter') { page = 1; loadRows(); } });
+    applyFilterButton.addEventListener('click', () => { page = 1; loadRows(); });
+    limitSelect.addEventListener('change', () => { page = 1; loadRows(); });
+    [previousButton, previousButtonBottom].forEach(button => button.addEventListener('click', () => { if (page > 1) { page--; loadRows(); } }));
+    [nextButton, nextButtonBottom].forEach(button => button.addEventListener('click', () => { page++; loadRows(); }));
+    closeDetail.addEventListener('click', () => { requestVersion++; detailView.hidden = true; tableView.hidden = false; setStatus(''); });
+    resetButton.addEventListener('click', () => {
+        searchInput.value = '';
+        filterSelect.value = '';
+        renderFilterValue();
+        page = 1;
+        loadRows();
+    });
+})();
+
+(() => {
+    const root = document.getElementById('tab-logs');
+    if (!root) return;
+    const status = document.getElementById('journal-status');
+    const loginRows = document.getElementById('journal-login-rows');
+    const chats = document.getElementById('journal-chats');
+    const listMore = document.getElementById('journal-list-more');
+    const chatView = document.getElementById('journal-chat-view');
+    const chatTitle = document.getElementById('journal-chat-title');
+    const messages = document.getElementById('journal-messages');
+    const messagesMore = document.getElementById('journal-messages-more');
+    const refresh = document.getElementById('journal-refresh');
+    const tabs = [...root.querySelectorAll('[data-journal-tab]')];
+    let mode = 'logins';
+    let listCursor = null;
+    let messageCursor = null;
+    let selectedUser = null;
+    let history = [];
+    let version = 0;
+    let initialized = false;
+    let loading = false;
+    let locked = false;
+
+    function setStatus(text, error = false) {
+        status.textContent = text;
+        status.classList.toggle('is-error', error);
+    }
+
+    function clearPrivateData() {
+        loginRows.replaceChildren();
+        chats.replaceChildren();
+        messages.replaceChildren();
+        chatTitle.textContent = '';
+        history = [];
+        selectedUser = null;
+        listCursor = messageCursor = null;
+        listMore.hidden = messagesMore.hidden = chatView.hidden = true;
+    }
+
+    function setLoading(value) {
+        loading = value;
+        root.setAttribute('aria-busy', String(value));
+        listMore.disabled = messagesMore.disabled = refresh.disabled = value || locked;
+    }
+
+    async function request(params) {
+        const url = new URL('/src/controlls/php/admin_journal.php', window.location.origin);
+        Object.entries(params).forEach(([key, value]) => {
+            if (value !== null) url.searchParams.set(key, value);
+        });
+        const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+        if (response.status === 401 || response.status === 403) {
+            locked = true;
+            version++;
+            clearPrivateData();
+            setLoading(false);
+            setStatus('Доступ к журналу завершён. Войдите в аккаунт администратора и обновите страницу.', true);
+            throw new Error('ACCESS_ENDED');
+        }
+        if (!response.ok) throw new Error('Журнал временно недоступен. Повторите загрузку.');
+        return response.json();
+    }
+
+    function displayTime(value) {
+        // Database wall-clock time, just as in the other admin tables; no assumed zone.
+        return String(value || '').replace('T', ' ');
+    }
+
+    function cell(row, text) {
+        const td = document.createElement('td');
+        td.textContent = String(text ?? '—');
+        row.append(td);
+    }
+
+    function renderLogins(rows) {
+        for (const item of rows) {
+            const row = document.createElement('tr');
+            cell(row, item.id);
+            cell(row, item.user_name ?? 'Удалённый пользователь');
+            cell(row, item.user_id);
+            cell(row, displayTime(item.created_at));
+            loginRows.append(row);
+        }
+    }
+
+    function renderChats(rows) {
+        for (const item of rows) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'journal-chat-card';
+            const name = document.createElement('strong');
+            name.textContent = item.user_name;
+            const meta = document.createElement('span');
+            meta.className = 'journal-meta';
+            meta.textContent = `ID ${item.user_id} · ${displayTime(item.last_activity)}`;
+            const preview = document.createElement('span');
+            preview.className = 'journal-preview';
+            const text = Array.from(String(item.last_message ?? ''));
+            preview.textContent = text.slice(0, 160).join('') + (text.length > 160 ? '…' : '');
+            button.append(name, meta, preview);
+            button.addEventListener('click', () => openChat(item.user_id));
+            chats.append(button);
+        }
+    }
+
+    function activateList(nextMode) {
+        mode = nextMode;
+        tabs.forEach(tab => {
+            const active = tab.dataset.journalTab === mode;
+            tab.setAttribute('aria-selected', String(active));
+            tab.tabIndex = active ? 0 : -1;
+        });
+        document.getElementById('journal-logins-panel').hidden = mode !== 'logins';
+        document.getElementById('journal-chats-panel').hidden = mode !== 'chats';
+        chatView.hidden = true;
+    }
+
+    async function loadList(nextMode = mode, append = false) {
+        if (locked || (append && loading)) return;
+        const current = ++version;
+        activateList(nextMode);
+        selectedUser = null;
+        history = [];
+        messages.replaceChildren();
+        chatTitle.textContent = '';
+        if (!append) {
+            listCursor = null;
+            loginRows.replaceChildren();
+            chats.replaceChildren();
+            listMore.hidden = true;
+        }
+        setLoading(true);
+        setStatus('Загружаю…');
+        try {
+            const result = await request({ mode, before: append ? listCursor : null });
+            if (current !== version || locked) return;
+            const rows = result[mode];
+            if (!Array.isArray(rows)) throw new Error('Некорректный ответ журнала.');
+            if (mode === 'logins') renderLogins(rows);
+            else renderChats(rows);
+            listCursor = result.next_before;
+            listMore.hidden = listCursor === null;
+            const empty = mode === 'logins' ? !loginRows.children.length : !chats.children.length;
+            setStatus(empty ? (mode === 'logins' ? 'Входов за последние 30 дней нет.' : 'Чатов за последние 30 дней нет.') : '');
+        } catch (error) {
+            if (current === version && !locked) setStatus(error.message, true);
+        } finally {
+            if (current === version) setLoading(false);
+        }
+    }
+
+    function renderMessages() {
+        messages.replaceChildren();
+        let day = null;
+        for (const item of history) {
+            const stamp = displayTime(item.created_at);
+            const nextDay = stamp.slice(0, 10);
+            if (nextDay !== day) {
+                const separator = document.createElement('div');
+                separator.className = 'journal-date';
+                separator.textContent = nextDay;
+                messages.append(separator);
+                day = nextDay;
+            }
+            for (const [bot, text] of [[false, item.message], [true, item.bot_response]]) {
+                const row = document.createElement('div');
+                row.className = bot ? 'message bot-message' : 'message user-message';
+                const bubble = document.createElement('div');
+                bubble.className = bot ? 'bubble bot-reply' : 'bubble';
+                const label = document.createElement('strong');
+                label.className = 'journal-message-author';
+                label.textContent = bot ? 'Бот' : chatTitle.textContent;
+                const content = document.createElement('div');
+                content.textContent = String(text ?? '');
+                const time = document.createElement('span');
+                time.className = 'journal-message-time';
+                time.textContent = stamp;
+                bubble.append(label, content, time);
+                row.append(bubble);
+                messages.append(row);
+            }
+        }
+    }
+
+    async function openChat(userId, append = false) {
+        if (locked || (append && loading)) return;
+        const current = ++version;
+        selectedUser = userId;
+        chatView.hidden = false;
+        document.getElementById('journal-chats-panel').hidden = true;
+        listMore.hidden = true;
+        if (!append) {
+            history = [];
+            messageCursor = null;
+            messages.replaceChildren();
+            chatTitle.textContent = 'Чат';
+            messagesMore.hidden = true;
+        }
+        setLoading(true);
+        setStatus('Загружаю переписку…');
+        try {
+            const result = await request({ mode: 'messages', user_id: userId, before: append ? messageCursor : null });
+            if (current !== version || locked) return;
+            if (!result.user || !Array.isArray(result.messages)) throw new Error('Некорректный ответ чата.');
+            chatTitle.textContent = `${result.user.name} · ID ${result.user.id}`;
+            const previousHeight = messages.scrollHeight;
+            const previousTop = messages.scrollTop;
+            const merged = new Map([...result.messages, ...history].map(item => [Number(item.id), item]));
+            history = [...merged.values()].sort((a, b) => Number(a.id) - Number(b.id));
+            renderMessages();
+            messages.scrollTop = append ? previousTop + messages.scrollHeight - previousHeight : messages.scrollHeight;
+            messageCursor = result.next_before;
+            messagesMore.hidden = messageCursor === null;
+            setStatus(history.length ? '' : 'За последние 30 дней сообщений нет.');
+            if (!append) chatTitle.focus();
+        } catch (error) {
+            if (current === version && !locked) setStatus(error.message, true);
+        } finally {
+            if (current === version) setLoading(false);
+        }
+    }
+
+    tabs.forEach((tab, index) => {
+        tab.addEventListener('click', () => loadList(tab.dataset.journalTab));
+        tab.addEventListener('keydown', event => {
+            let next;
+            if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+            else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+            else if (event.key === 'Home') next = 0;
+            else if (event.key === 'End') next = tabs.length - 1;
+            else return;
+            event.preventDefault();
+            tabs[next].focus();
+            loadList(tabs[next].dataset.journalTab);
+        });
+    });
+    document.querySelector('[data-tab="logs"]')?.addEventListener('click', () => {
+        initialized = true;
+        loadList(mode);
+    });
+    listMore.addEventListener('click', () => loadList(mode, true));
+    messagesMore.addEventListener('click', () => openChat(selectedUser, true));
+    document.getElementById('journal-back').addEventListener('click', () => loadList('chats'));
+    refresh.addEventListener('click', () => selectedUser === null ? loadList(mode) : openChat(selectedUser));
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            version++;
+            clearPrivateData();
+            setLoading(false);
+        } else if (initialized && root.classList.contains('active')) loadList(mode);
+    });
+    window.addEventListener('pagehide', () => { version++; clearPrivateData(); });
+    window.addEventListener('pageshow', event => {
+        if (event.persisted && initialized && root.classList.contains('active')) loadList(mode);
+    });
+})();
+})();

@@ -1338,3 +1338,66 @@ body.dark-theme .chat-container::before { opacity: .1; mix-blend-mode: screen; }
     .admin-page .admin-hero:hover::after { animation: none !important; }
 }
 
+/* Admin: database and journal */
+.admdb-toolbar { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 12px; align-items: end; margin: 0 0 16px; }
+.admdb-field { display: grid; gap: 6px; color: var(--ts-muted, #68717d); font-size: .78rem; font-weight: 700; }
+.admdb-control { box-sizing: border-box; width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid var(--ts-line, #ccd2da); border-radius: 4px; color: var(--ts-ink, #17202b); background: var(--ts-bg, #fff); font: inherit; }
+.admdb-toolbar-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.admdb-toolbar button, .admdb-pagination button, .admdb-view, .admdb-sort, .admdb-detail-head button { min-height: 38px; padding: 8px 12px; border: 1px solid var(--ts-line, #ccd2da); border-radius: 4px; color: var(--ts-ink, #17202b); background: var(--ts-panel-soft, #f3f5f7); font: inherit; cursor: pointer; }
+.admdb-toolbar button:hover, .admdb-pagination button:hover, .admdb-view:hover, .admdb-detail-head button:hover { border-color: var(--ts-red, #a52626); }
+.admdb-pagination button:disabled, .admdb-sort:disabled { opacity: .5; cursor: default; }
+.admdb-status { min-height: 1.5em; margin: 8px 0; color: var(--ts-muted, #68717d); font-size: .88rem; }
+.admdb-status.is-error { color: #b42318; }
+.admdb-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; margin: 12px 0; }
+.admdb-pagination-label { margin-right: auto; color: var(--ts-muted, #68717d); font-size: .88rem; }
+.admdb-scroll { max-width: 100%; overflow: auto; border: 1px solid var(--ts-line, #ccd2da); }
+.admdb-table { width: 100%; min-width: 850px; border-collapse: collapse; color: var(--ts-ink, #17202b); background: var(--ts-panel, #fff); }
+.admdb-table th, .admdb-table td { max-width: 340px; padding: 10px 12px; border-bottom: 1px solid var(--ts-line, #ccd2da); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.admdb-table th { position: sticky; top: 0; z-index: 1; background: var(--ts-panel-soft, #f3f5f7); }
+.admdb-sort { min-height: auto; padding: 4px 0; border: 0; background: transparent; font-weight: 750; white-space: nowrap; }
+.admdb-table .admdb-long-value { min-width: 220px; max-width: 360px; }
+.admdb-empty { padding: 24px !important; color: var(--ts-muted, #68717d); text-align: center !important; }
+.admdb-detail { margin-top: 12px; padding: 16px; border: 1px solid var(--ts-line, #ccd2da); background: var(--ts-panel, #fff); }
+.admdb-detail-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.admdb-detail-head h3 { margin: 0; }
+.admdb-detail-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; margin: 0; }
+.admdb-detail-field { padding: 12px 0; border-bottom: 1px solid var(--ts-line, #ccd2da); }
+.admdb-detail-field dt { margin-bottom: 5px; color: var(--ts-muted, #68717d); font-size: .78rem; font-weight: 750; }
+.admdb-detail-field dd { margin: 0; color: var(--ts-ink, #17202b); overflow-wrap: anywhere; white-space: pre-wrap; }
+@media (max-width: 900px) { .admdb-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .admdb-toolbar, .admdb-detail-fields { grid-template-columns: 1fr; } .admdb-toolbar-actions button { flex: 1; } }
+
+#tab-logs [hidden] { display: none !important; }
+.journal-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 20px 0 14px; }
+.journal-tabs { display: flex; gap: 8px; }
+.journal-tab, .journal-button { min-height: 42px; padding: 10px 16px; border: 1px solid var(--ts-line); color: var(--ts-ink); background: var(--ts-panel-soft); font: inherit; cursor: pointer; }
+.journal-tab[aria-selected="true"] { color: #fff; border-color: var(--ts-red); background: var(--ts-red); }
+.journal-tab:focus-visible, .journal-button:focus-visible, .journal-chat-card:focus-visible { outline: 2px solid var(--ts-red); outline-offset: 3px; }
+.journal-button:disabled { opacity: .55; cursor: wait; }
+.journal-description, .journal-meta { color: var(--ts-muted); font-size: .85rem; }
+.journal-status { min-height: 24px; margin: 12px 0; color: var(--ts-muted); }
+.journal-status.is-error { color: var(--ts-red); }
+.journal-chats { display: grid; gap: 10px; }
+.journal-chat-card { display: grid; gap: 6px; width: 100%; padding: 18px; border: 1px solid var(--ts-line); text-align: left; font: inherit; color: var(--ts-ink); background: var(--ts-panel); cursor: pointer; overflow-wrap: anywhere; }
+.journal-chat-card:hover { border-color: var(--ts-red); background: var(--ts-panel-soft); }
+.journal-preview { line-height: 1.5; }
+.journal-more { display: block; margin: 18px auto 0; }
+.journal-chat-head { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 12px; }
+.journal-chat-head h3 { margin: 0; overflow-wrap: anywhere; }
+.journal-chat-window { border: 1px solid var(--ts-line); background: var(--ts-panel); }
+.journal-chat-window .journal-more { margin: 12px auto; }
+.admin-page .journal-messages { display: flex; flex-direction: column; gap: 16px; min-height: 300px; max-height: 65vh; overflow-y: auto; padding: 24px; overscroll-behavior: contain; }
+.journal-date { align-self: center; padding: 5px 12px; color: var(--ts-muted); background: var(--ts-panel-soft); font: .8rem ui-monospace, monospace; }
+.journal-messages .message { display: flex; flex-direction: row; width: 100%; animation: none; }
+.journal-messages .bubble { max-width: min(85%, 680px); white-space: pre-wrap; overflow-wrap: anywhere; }
+.journal-messages .user-message { justify-content: flex-end; }
+.journal-messages .bot-message { justify-content: flex-start; }
+.journal-messages .bot-reply::after { display: none; }
+.journal-message-author, .journal-message-time { display: block; font-size: .75rem; line-height: 1.4; }
+.journal-message-author { margin-bottom: 6px; }
+.journal-message-time { margin-top: 8px; opacity: .8; }
+@media (max-width: 600px) {
+    .admin-page .journal-messages { padding: 14px; max-height: 60vh; }
+    .journal-messages .bubble { max-width: 95%; }
+    .journal-chat-card { padding: 14px; }
+}
