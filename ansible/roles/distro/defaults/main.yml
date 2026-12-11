@@ -80,3 +80,10 @@ distro_postgres_min_available_disk_mb: 10240
 
 # Maximum time to wait for PostgreSQL readiness.
 distro_postgres_start_timeout: 300
+
+
+# Automated MySQL application database backups.
+distro_mysql_backup_enabled: true
+distro_mysql_backup_root: /root/backups/distro-space
+distro_mysql_backup_retention_days: 14
+distro_mysql_backup_schedule: "*-*-* 03:00:00"
