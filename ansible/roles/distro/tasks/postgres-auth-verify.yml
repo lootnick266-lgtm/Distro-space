@@ -1,4 +1,8 @@
 ---
+- name: Initialize PostgreSQL authentication report
+  ansible.builtin.set_fact:
+    distro_postgres_auth_report: []
+
 - name: Verify PostgreSQL authentication for all roles
   ansible.builtin.command:
     expand_argument_vars: false
@@ -20,6 +24,19 @@
           fi;
           if [ -z "$PGPASSWORD" ];
           then exit 42;
+          fi;
+          if [ "${#PGPASSWORD}" -ne 64 ];
+          then exit 43;
+          fi;
+          case "$PGPASSWORD" in
+          *[!0123456789abcdefABCDEF]*)
+          exit 44;;
+          esac;
+          if [ "$1" = "$POSTGRES_USER" ];
+          then
+          if [ "$PGPASSWORD" != "$POSTGRES_PASSWORD" ];
+          then exit 45;
+          fi;
           fi;
           export PGPASSWORD;
           export PGCONNECT_TIMEOUT=5;
@@ -53,7 +70,7 @@
   ansible.builtin.set_fact:
     distro_postgres_auth_report: >-
       {{
-        distro_postgres_auth_report | default([]) +
+        distro_postgres_auth_report +
         [
           {
             'username': item.item.username,
@@ -72,6 +89,15 @@
                 else
                 'EMPTY_PASSWORD'
                 if item.rc | default(-1) == 42
+                else
+                'INVALID_PASSWORD_LENGTH'
+                if item.rc | default(-1) == 43
+                else
+                'INVALID_PASSWORD_FORMAT'
+                if item.rc | default(-1) == 44
+                else
+                'ADMIN_PASSWORD_ENV_MISMATCH'
+                if item.rc | default(-1) == 45
                 else
                 'PASSWORD_REJECTED'
                 if 'password authentication failed'
