@@ -203,7 +203,8 @@ class PostgresCheckTests(unittest.TestCase):
         job = workflow['jobs']['checks']
         self.assertEqual(job['env']['POSTGRES_CHECK_IMAGE'], pg.DEFAULT_IMAGE)
         prepared = next(s for s in job['steps'] if s.get('name') == 'Prepare check images')
-        self.assertIn('docker pull "$POSTGRES_CHECK_IMAGE"', prepared['run'])
+        self.assertIn('pull_with_retry "$POSTGRES_CHECK_IMAGE"', prepared['run'])
+        self.assertIn('docker pull "$image"', prepared['run'])
 
 
 if __name__ == '__main__':
