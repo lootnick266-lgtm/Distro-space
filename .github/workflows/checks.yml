@@ -49,10 +49,29 @@ jobs:
         run: go mod download
       - name: Prepare check images
         run: |
-          docker pull "$PHP_CHECK_IMAGE"
-          docker pull "$PROMETHEUS_CHECK_IMAGE"
-          docker pull "$ALERTMANAGER_CHECK_IMAGE"
-          docker pull "$POSTGRES_CHECK_IMAGE"
+          pull_with_retry() {
+            local image="$1"
+            local attempt
+
+            for attempt in 1 2 3 4; do
+              if docker pull "$image"; then
+                return 0
+              fi
+
+              if [ "$attempt" -lt 4 ]; then
+                echo "Pull failed for $image. Retrying..."
+                sleep $((attempt * 15))
+              fi
+            done
+
+            echo "::error::Failed to pull $image after 4 attempts"
+            return 1
+          }
+
+          pull_with_retry "$PHP_CHECK_IMAGE"
+          pull_with_retry "$PROMETHEUS_CHECK_IMAGE"
+          pull_with_retry "$ALERTMANAGER_CHECK_IMAGE"
+          pull_with_retry "$POSTGRES_CHECK_IMAGE"
       - name: Run the same checks as locally
         run: bash scripts/check.sh
 
@@ -91,6 +110,30 @@ jobs:
           echo "$RUNNER_TEMP/security-bin" >> "$GITHUB_PATH"
       - name: Run blocking security scans without deployment credentials
         run: python3 scripts/security-check.py
+      - name: Print Trivy IaC findings
+        if: failure()
+        run: |
+          REPORT=artifacts/security/trivy-iac.json
+
+          if [ -f "$REPORT" ]; then
+            jq -r '
+              .Results[]? |
+              .Target as $target |
+              .Misconfigurations[]? |
+              select(.Severity == "HIGH" or .Severity == "CRITICAL") |
+              {
+                Target: $target,
+                ID,
+                Severity,
+                Title,
+                Description,
+                Resolution,
+                CauseMetadata
+              }
+            ' "$REPORT"
+          else
+            echo "Trivy IaC report not found"
+          fi
       - name: Preserve sanitized security reports
         if: always()
         uses: actions/upload-artifact@v4
