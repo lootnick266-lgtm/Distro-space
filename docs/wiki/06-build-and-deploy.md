@@ -256,6 +256,31 @@ bash scripts/check.sh --only ansible
 
 В checker входят shell-синтаксис установщика, изолированные тесты worker и проверка установки на временной файловой системе. Они проверяют повторное применение, сохранение очереди, отключение, отказ до изменения PAM при ошибке probe и порядок задач Ansible. Эти проверки не выполняют реальный SSH reload и не отправляют уведомления в Telegram.
 
+## Иерархия Ansible
+
+Первичная установка, обновление VPS и локальная проверка используют разные playbook. Схема показывает основные группы задач; подробный порядок задан в `tasks/main.yml` и `tasks/update.yml` роли `distro`.
+
+```mermaid
+flowchart TD
+    CHECKS["GitHub Actions: Checks"] -->|успешные проверки и подходящий commit в main| DEPLOY["ansible/deploy.yml"]
+    DEPLOY --> UPDATE["tasks/update.yml"]
+    UPDATE --> UPREFLIGHT["Preflight, проверка SSH-ключа и существующих credentials"]
+    UPREFLIGHT --> UIMAGES["Сборка образов и обновление credentials"]
+    UIMAGES --> UAPP["Приложение и мониторинг"]
+    UAPP --> UVERIFY["Защита Grafana, SSH-уведомления и health-check"]
+
+    SITE["ansible/site.yml"] --> MAIN["Роль distro: tasks/main.yml"]
+    MAIN --> SPREFLIGHT["Preflight, firewall, Fail2ban и проверка SSH-ключа"]
+    SPREFLIGHT --> SBOOT["Установка k3s и Helm"]
+    SBOOT --> SAPP["Образы, credentials и приложение"]
+    SAPP --> SVERIFY["Мониторинг, SSH-уведомления и health-check"]
+
+    VALIDATE["ansible/validate.yml"] --> TEMPLATES["Локальные проверки и рендер шаблонов без подключения к VPS"]
+    HARDEN["ansible/harden.yml"] --> FAIL2BAN["Отдельная настройка Fail2ban"]
+```
+
+Первичная установка может создавать новую схему БД. Update-only Deploy сохраняет существующие данные и не выполняет миграции схемы автоматически.
+
 ## Навигация по Ansible
 
 | Файл или каталог | Назначение |
