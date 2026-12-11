@@ -1,3 +1,12 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-path-postgres
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: false
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -17,6 +26,10 @@ metadata:
 spec:
   serviceName: postgres
   replicas: 0
+
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
 
   selector:
     matchLabels:
@@ -41,7 +54,7 @@ spec:
 
       containers:
         - name: postgres
-          image: postgres:17-bookworm
+          image: docker.io/library/postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
 
           args:
             - "-c"
@@ -146,7 +159,7 @@ spec:
       spec:
         accessModes:
           - ReadWriteOnce
-        storageClassName: local-path
+        storageClassName: local-path-postgres
         resources:
           requests:
             storage: 5Gi

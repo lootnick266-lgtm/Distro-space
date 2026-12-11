@@ -1,0 +1,115 @@
+---
+- name: Verify PostgreSQL authentication for all roles
+  ansible.builtin.command:
+    argv: >-
+      {{
+        distro_kubectl +
+        [
+          '-n',
+          'distro-space',
+          'exec',
+          '-i',
+          'postgres-0',
+          '--',
+          'sh',
+          '-ec',
+          'IFS= read -r PGPASSWORD;
+          export PGPASSWORD;
+          exec psql -X -w
+          -h 127.0.0.1
+          -U "$1"
+          -d "$POSTGRES_DB"
+          -Atqc "SELECT current_user"',
+          'postgres-auth-check',
+          item.username
+        ]
+      }}
+    stdin: "{{ item.password }}"
+  loop:
+    - username: "{{ distro_postgres_admin_user }}"
+      password: "{{ distro_postgres_admin_password }}"
+
+    - username: "{{ distro_postgres_app_user }}"
+      password: "{{ distro_postgres_app_password }}"
+
+    - username: "{{ distro_postgres_replication_user }}"
+      password: "{{ distro_postgres_replication_password }}"
+  register: distro_postgres_auth_result
+  changed_when: false
+  failed_when: >-
+    distro_postgres_auth_result.rc != 0
+    or
+    distro_postgres_auth_result.stdout | trim != item.username
+  no_log: true
+  diff: false
+
+- name: Verify PostgreSQL rejects incorrect passwords
+  ansible.builtin.command:
+    argv: >-
+      {{
+        distro_kubectl +
+        [
+          '-n',
+          'distro-space',
+          'exec',
+          'postgres-0',
+          '--',
+          'sh',
+          '-ec',
+          'export PGPASSWORD="invalid-migration-test-password";
+          export LC_ALL=C;
+          exec psql -X -w
+          -h 127.0.0.1
+          -U "$1"
+          -d "$POSTGRES_DB"
+          -Atqc "SELECT 1"',
+          'postgres-auth-check',
+          item
+        ]
+      }}
+  loop:
+    - "{{ distro_postgres_admin_user }}"
+    - "{{ distro_postgres_app_user }}"
+    - "{{ distro_postgres_replication_user }}"
+  register: distro_postgres_invalid_auth
+  changed_when: false
+  failed_when: >-
+    distro_postgres_invalid_auth.rc == 0
+    or
+    'password authentication failed'
+    not in distro_postgres_invalid_auth.stderr
+
+- name: Verify PostgreSQL role privileges
+  ansible.builtin.command:
+    argv: >-
+      {{
+        distro_kubectl +
+        [
+          '-n',
+          'distro-space',
+          'exec',
+          '-i',
+          'postgres-0',
+          '--',
+          'sh',
+          '-ec',
+          'export PGPASSWORD="$POSTGRES_PASSWORD";
+          exec psql -X -w
+          -h 127.0.0.1
+          -U "$POSTGRES_USER"
+          -d "$POSTGRES_DB"
+          -v ON_ERROR_STOP=1'
+        ]
+      }}
+    stdin: "{{ lookup('template', 'postgres-verify-roles.sql.j2') }}"
+  register: distro_postgres_privilege_result
+  changed_when: false
+  failed_when: >-
+    distro_postgres_privilege_result.rc != 0
+    or
+    'ROLE_PRIVILEGES_OK'
+    not in distro_postgres_privilege_result.stdout
+
+- name: Report successful PostgreSQL security validation
+  ansible.builtin.debug:
+    msg: "POSTGRES_AUTH_AND_PRIVILEGES=OK"

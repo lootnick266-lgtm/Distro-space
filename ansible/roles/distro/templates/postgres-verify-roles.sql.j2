@@ -1,0 +1,257 @@
+\set ON_ERROR_STOP on
+
+DO $verify$
+DECLARE
+    role_name TEXT;
+    table_name TEXT;
+    privilege_name TEXT;
+    sequence_name TEXT;
+    expected_connection_limit INTEGER;
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_roles
+        WHERE rolname = 'distro_pg_admin'
+          AND rolcanlogin
+          AND rolsuper
+    ) THEN
+        RAISE EXCEPTION
+            'Administrative role configuration is invalid';
+    END IF;
+
+    FOREACH role_name IN ARRAY ARRAY[
+        'distro_app',
+        'distro_repl'
+    ]
+    LOOP
+        expected_connection_limit :=
+            CASE role_name
+                WHEN 'distro_app' THEN 15
+                WHEN 'distro_repl' THEN 5
+            END;
+
+        IF NOT EXISTS (
+            SELECT 1
+            FROM pg_roles
+            WHERE rolname = role_name
+              AND rolcanlogin
+              AND NOT rolsuper
+              AND NOT rolcreatedb
+              AND NOT rolcreaterole
+              AND NOT rolreplication
+              AND NOT rolbypassrls
+              AND rolconnlimit = expected_connection_limit
+        ) THEN
+            RAISE EXCEPTION
+                'Unsafe role configuration: %',
+                role_name;
+        END IF;
+
+        IF EXISTS (
+            SELECT 1
+            FROM pg_auth_members m
+            JOIN pg_roles r ON r.oid = m.member
+            WHERE r.rolname = role_name
+        ) THEN
+            RAISE EXCEPTION
+                'Unexpected role membership: %',
+                role_name;
+        END IF;
+
+        IF NOT has_database_privilege(
+            role_name,
+            current_database(),
+            'CONNECT'
+        ) THEN
+            RAISE EXCEPTION
+                'Missing database access: %',
+                role_name;
+        END IF;
+
+        IF has_database_privilege(
+            role_name,
+            current_database(),
+            'CREATE'
+        ) OR has_database_privilege(
+            role_name,
+            current_database(),
+            'TEMP'
+        ) THEN
+            RAISE EXCEPTION
+                'Unexpected database privileges: %',
+                role_name;
+        END IF;
+
+        IF NOT has_schema_privilege(
+            role_name,
+            'public',
+            'USAGE'
+        ) OR has_schema_privilege(
+            role_name,
+            'public',
+            'CREATE'
+        ) THEN
+            RAISE EXCEPTION
+                'Unsafe schema privileges: %',
+                role_name;
+        END IF;
+
+        FOREACH table_name IN ARRAY ARRAY[
+            'users',
+            'support_requests',
+            'chat_messages',
+            'bot_knowledge_base',
+            'logs'
+        ]
+        LOOP
+            FOREACH privilege_name IN ARRAY ARRAY[
+                'SELECT',
+                'INSERT',
+                'UPDATE',
+                'DELETE'
+            ]
+            LOOP
+                IF NOT has_table_privilege(
+                    role_name,
+                    'public.' || table_name,
+                    privilege_name
+                ) THEN
+                    RAISE EXCEPTION
+                        'Missing privilege: % % %',
+                        role_name,
+                        table_name,
+                        privilege_name;
+                END IF;
+
+                IF has_table_privilege(
+                    role_name,
+                    'public.' || table_name,
+                    privilege_name || ' WITH GRANT OPTION'
+                ) THEN
+                    RAISE EXCEPTION
+                        'Unexpected grant option: % % %',
+                        role_name,
+                        table_name,
+                        privilege_name;
+                END IF;
+            END LOOP;
+
+            FOREACH privilege_name IN ARRAY ARRAY[
+                'TRUNCATE',
+                'TRIGGER',
+                'REFERENCES',
+                'MAINTAIN'
+            ]
+            LOOP
+                IF has_table_privilege(
+                    role_name,
+                    'public.' || table_name,
+                    privilege_name
+                ) THEN
+                    RAISE EXCEPTION
+                        'Unexpected privilege: % % %',
+                        role_name,
+                        table_name,
+                        privilege_name;
+                END IF;
+            END LOOP;
+
+            sequence_name := pg_get_serial_sequence(
+                'public.' || table_name,
+                'id'
+            );
+
+            IF sequence_name IS NULL THEN
+                RAISE EXCEPTION
+                    'Missing identity sequence: %',
+                    table_name;
+            END IF;
+
+            IF NOT has_sequence_privilege(
+                role_name,
+                sequence_name,
+                'USAGE'
+            ) OR NOT has_sequence_privilege(
+                role_name,
+                sequence_name,
+                'SELECT'
+            ) THEN
+                RAISE EXCEPTION
+                    'Missing sequence privileges: % %',
+                    role_name,
+                    sequence_name;
+            END IF;
+
+            IF has_sequence_privilege(
+                role_name,
+                sequence_name,
+                'UPDATE'
+            ) THEN
+                RAISE EXCEPTION
+                    'Unexpected sequence update privilege: % %',
+                    role_name,
+                    sequence_name;
+            END IF;
+        END LOOP;
+
+        FOREACH privilege_name IN ARRAY ARRAY[
+            'INSERT',
+            'UPDATE',
+            'DELETE',
+            'TRUNCATE',
+            'TRIGGER',
+            'REFERENCES',
+            'MAINTAIN'
+        ]
+        LOOP
+            IF has_table_privilege(
+                role_name,
+                'public.schema_version',
+                privilege_name
+            ) THEN
+                RAISE EXCEPTION
+                    'Unexpected schema version privilege: % %',
+                    role_name,
+                    privilege_name;
+            END IF;
+        END LOOP;
+    END LOOP;
+
+    IF NOT has_table_privilege(
+        'distro_app',
+        'public.schema_version',
+        'SELECT'
+    ) THEN
+        RAISE EXCEPTION
+            'Application cannot read schema version';
+    END IF;
+
+    IF has_table_privilege(
+        'distro_repl',
+        'public.schema_version',
+        'SELECT'
+    ) THEN
+        RAISE EXCEPTION
+            'Replication role has unexpected schema version access';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1
+        FROM pg_authid
+        WHERE rolname IN (
+            'distro_pg_admin',
+            'distro_app',
+            'distro_repl'
+        )
+          AND (
+              rolpassword IS NULL
+              OR rolpassword NOT LIKE 'SCRAM-SHA-256$%'
+          )
+    ) THEN
+        RAISE EXCEPTION
+            'Non-SCRAM password verifier detected';
+    END IF;
+END
+$verify$;
+
+SELECT 'ROLE_PRIVILEGES_OK';

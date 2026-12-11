@@ -1,0 +1,73 @@
+---
+- name: Inspect PostgreSQL StorageClass
+  ansible.builtin.command:
+    argv: >-
+      {{
+        distro_kubectl +
+        [
+          'get',
+          'storageclass',
+          distro_postgres_storage_class,
+          '-o',
+          'json'
+        ]
+      }}
+  register: distro_postgres_storage_result
+  changed_when: false
+
+- name: Parse PostgreSQL StorageClass
+  ansible.builtin.set_fact:
+    distro_postgres_storage_object: >-
+      {{
+        distro_postgres_storage_result.stdout
+        | from_json
+      }}
+
+- name: Verify PostgreSQL storage protection
+  ansible.builtin.assert:
+    that:
+      - distro_postgres_storage_class == 'local-path-postgres'
+      - distro_postgres_storage_object.provisioner == 'rancher.io/local-path'
+      - distro_postgres_storage_object.reclaimPolicy == 'Retain'
+      - distro_postgres_storage_object.volumeBindingMode == 'WaitForFirstConsumer'
+    fail_msg: >-
+      PostgreSQL StorageClass does not meet
+      migration safety requirements.
+
+- name: Inspect PostgreSQL StatefulSet storage configuration
+  ansible.builtin.command:
+    argv: >-
+      {{
+        distro_kubectl +
+        [
+          '-n',
+          'distro-space',
+          'get',
+          'statefulset',
+          'postgres',
+          '-o',
+          'json'
+        ]
+      }}
+  register: distro_postgres_storage_sts_result
+  changed_when: false
+
+- name: Parse PostgreSQL StatefulSet storage configuration
+  ansible.builtin.set_fact:
+    distro_postgres_storage_sts: >-
+      {{
+        distro_postgres_storage_sts_result.stdout
+        | from_json
+      }}
+
+- name: Verify PostgreSQL PVC retention policy
+  ansible.builtin.assert:
+    that:
+      - distro_postgres_storage_sts.spec.persistentVolumeClaimRetentionPolicy.whenDeleted == 'Retain'
+      - distro_postgres_storage_sts.spec.persistentVolumeClaimRetentionPolicy.whenScaled == 'Retain'
+      - distro_postgres_storage_sts.spec.volumeClaimTemplates | length == 1
+      - distro_postgres_storage_sts.spec.volumeClaimTemplates[0].metadata.name == 'postgres-data'
+      - distro_postgres_storage_sts.spec.volumeClaimTemplates[0].spec.storageClassName == distro_postgres_storage_class
+    fail_msg: >-
+      PostgreSQL StatefulSet does not meet
+      PVC retention requirements.

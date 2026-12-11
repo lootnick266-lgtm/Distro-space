@@ -4,11 +4,18 @@
     that:
       - distro_postgres_enabled | bool
       - distro_postgres_start_enabled | bool
+      - not ansible_check_mode
       - distro_postgres_min_available_memory_mb | int >= 768
       - distro_postgres_min_available_disk_mb | int >= 10240
+      - distro_postgres_min_memory_after_start_mb | int >= 384
+      - distro_postgres_start_timeout | int >= 420
+      - distro_postgres_stop_timeout | int >= 180
       - distro_postgres_admin_password | length >= 32
       - distro_postgres_app_password | length >= 32
       - distro_postgres_replication_password | length >= 32
+      - distro_postgres_admin_password is match('^[a-fA-F0-9]{64}$')
+      - distro_postgres_app_password is match('^[a-fA-F0-9]{64}$')
+      - distro_postgres_replication_password is match('^[a-fA-F0-9]{64}$')
       - distro_postgres_admin_password != distro_postgres_app_password
       - distro_postgres_admin_password != distro_postgres_replication_password
       - distro_postgres_app_password != distro_postgres_replication_password
@@ -59,6 +66,18 @@
       - (distro_pg_statefulset.stdout | from_json).status.replicas | default(0) | int == 0
     fail_msg: "PostgreSQL is not fully stopped."
 
+- name: Inspect existing PostgreSQL pods
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'pods', '-l', 'app=postgres', '-o', 'json'] }}"
+  register: distro_pg_existing_pods
+  changed_when: false
+
+- name: Require absence of PostgreSQL pods
+  ansible.builtin.assert:
+    that:
+      - (distro_pg_existing_pods.stdout | from_json)['items'] | length == 0
+    fail_msg: "Existing PostgreSQL pods detected."
+
 - name: Inspect PostgreSQL PVC
   ansible.builtin.command:
     argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'pvc', 'postgres-data-postgres-0', '--ignore-not-found', '-o', 'name'] }}"
@@ -103,6 +122,9 @@
     fail_msg: "PostgreSQL Secret does not match Vault credentials."
   no_log: true
 
+- name: Verify storage protection before PostgreSQL startup
+  ansible.builtin.import_tasks: postgres-storage-verify.yml
+
 - name: Start and initialize PostgreSQL
   block:
     - name: Scale PostgreSQL StatefulSet to one replica
@@ -115,17 +137,59 @@
         argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/postgres', '--timeout=' + (distro_postgres_start_timeout | string) + 's'] }}"
       changed_when: false
 
+    - name: Inspect bound PostgreSQL PVC
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'pvc', 'postgres-data-postgres-0', '-o', 'json'] }}"
+      register: distro_pg_bound_pvc
+      changed_when: false
+
+    - name: Verify PostgreSQL PVC binding
+      ansible.builtin.assert:
+        that:
+          - (distro_pg_bound_pvc.stdout | from_json).status.phase == 'Bound'
+          - (distro_pg_bound_pvc.stdout | from_json).spec.storageClassName == distro_postgres_storage_class
+          - (distro_pg_bound_pvc.stdout | from_json).spec.volumeName | length > 0
+        fail_msg: "PostgreSQL PVC binding validation failed."
+
+    - name: Read bound PostgreSQL PersistentVolume
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            [
+              'get',
+              'pv',
+              (distro_pg_bound_pvc.stdout | from_json).spec.volumeName,
+              '-o',
+              'json'
+            ]
+          }}
+      register: distro_pg_bound_pv
+      changed_when: false
+
+    - name: Verify actual PostgreSQL volume retention policy
+      ansible.builtin.assert:
+        that:
+          - (distro_pg_bound_pv.stdout | from_json).spec.persistentVolumeReclaimPolicy == 'Retain'
+          - (distro_pg_bound_pv.stdout | from_json).spec.storageClassName == distro_postgres_storage_class
+          - (distro_pg_bound_pv.stdout | from_json).spec.claimRef.namespace == 'distro-space'
+          - (distro_pg_bound_pv.stdout | from_json).spec.claimRef.name == 'postgres-data-postgres-0'
+        fail_msg: "PostgreSQL PersistentVolume protection validation failed."
+
     - name: Initialize restricted PostgreSQL roles
       ansible.builtin.command:
-        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', '-i', 'postgres-0', '--', 'sh', '-ec', 'export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql -X -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -v ON_ERROR_STOP=1'] }}"
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', '-i', 'postgres-0', '--', 'sh', '-ec', 'export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql -X -w -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -v ON_ERROR_STOP=1'] }}"
         stdin: "{{ lookup('template', 'postgres-roles.sql.j2') }}"
       changed_when: true
       no_log: true
       diff: false
 
+    - name: Verify PostgreSQL authentication and privileges
+      ansible.builtin.import_tasks: postgres-auth-verify.yml
+
     - name: Verify PostgreSQL schema version
       ansible.builtin.command:
-        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', 'postgres-0', '--', 'sh', '-ec', 'export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql -X -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -Atqc \"SELECT version FROM schema_version\"'] }}"
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', 'postgres-0', '--', 'sh', '-ec', 'export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql -X -w -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -Atqc \"SELECT version FROM schema_version\"'] }}"
       register: distro_pg_schema_version
       changed_when: false
 
@@ -147,14 +211,16 @@
     - name: Require sufficient remaining host memory
       ansible.builtin.assert:
         that:
-          - distro_pg_memory_after.stdout | trim | int >= 384
+          - distro_pg_memory_after.stdout | trim | int >= distro_postgres_min_memory_after_start_mb | int
         fail_msg: "Host memory reserve is too low."
 
     - name: Report successful PostgreSQL startup
       ansible.builtin.debug:
         msg:
-          - "PostgreSQL started successfully."
-          - "Restricted database roles initialized."
+          - "POSTGRES_STARTUP=OK"
+          - "POSTGRES_STORAGE=OK"
+          - "POSTGRES_AUTH_AND_PRIVILEGES=OK"
+          - "POSTGRES_SCHEMA_VERSION=1"
           - "Available memory before: {{ distro_pg_memory.stdout | trim }} MiB."
           - "Available memory after: {{ distro_pg_memory_after.stdout | trim }} MiB."
           - "MySQL remains primary."
@@ -165,10 +231,37 @@
         argv: "{{ distro_kubectl + ['-n', 'distro-space', 'scale', 'statefulset/postgres', '--replicas=0'] }}"
       changed_when: true
 
+    - name: Wait until PostgreSQL pods are absent
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'pods', '-l', 'app=postgres', '-o', 'json'] }}"
+      register: distro_pg_remaining_pods
+      changed_when: false
+      until: >-
+        distro_pg_remaining_pods.rc == 0
+        and
+        (distro_pg_remaining_pods.stdout | from_json)['items'] | length == 0
+      retries: "{{ (distro_postgres_stop_timeout | int / 5) | round(0, 'ceil') | int }}"
+      delay: 5
+
+    - name: Verify PostgreSQL StatefulSet is stopped
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'statefulset', 'postgres', '-o', 'json'] }}"
+      register: distro_pg_stopped
+      changed_when: false
+      until: >-
+        distro_pg_stopped.rc == 0
+        and
+        (distro_pg_stopped.stdout | from_json).spec.replicas | int == 0
+        and
+        (distro_pg_stopped.stdout | from_json).status.replicas | default(0) | int == 0
+      retries: 12
+      delay: 5
+
     - name: Report failed PostgreSQL startup
       ansible.builtin.fail:
         msg: >-
-          PostgreSQL startup failed and scale-down was requested.
-          The PostgreSQL PVC has been preserved.
-          Inspect the StatefulSet, pods and events before retrying.
+          PostgreSQL startup validation failed.
+          PostgreSQL has been stopped.
+          No PVC deletion was requested.
+          Inspect the StatefulSet, PVC, pods and events before retrying.
           MySQL remains primary.
