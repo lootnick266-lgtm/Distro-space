@@ -54,3 +54,20 @@ distro_update_only: false
 distro_ssh_key_only: true
 # Reuse the existing bot; no Telegram credentials are installed on the host.
 distro_ssh_alerts_enabled: "{{ distro_telegram_enabled }}"
+
+# PostgreSQL migration infrastructure.
+# Never enable implicitly during a regular deployment.
+distro_postgres_enabled: false
+
+distro_postgres_db: chatbot_support
+distro_postgres_admin_user: distro_pg_admin
+distro_postgres_admin_password: ""
+
+distro_postgres_app_user: distro_app
+distro_postgres_app_password: ""
+
+distro_postgres_replication_user: distro_repl
+distro_postgres_replication_password: ""
+
+distro_postgres_min_available_memory_mb: 768
+distro_postgres_remote_root: "{{ distro_remote_root }}/migration-postgres"

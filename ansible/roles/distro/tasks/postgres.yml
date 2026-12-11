@@ -1,0 +1,138 @@
+---
+- name: Prepare isolated PostgreSQL migration infrastructure
+  when:
+    - distro_postgres_enabled | bool
+    - not ansible_check_mode
+  block:
+    - name: Validate PostgreSQL administrative credentials
+      ansible.builtin.assert:
+        that:
+          - distro_postgres_db == 'chatbot_support'
+          - distro_postgres_admin_user == 'distro_pg_admin'
+          - distro_postgres_admin_password | length >= 32
+        fail_msg: "Provide PostgreSQL credentials through Ansible Vault."
+      no_log: true
+
+    - name: Require existing application namespace
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['get', 'namespace', 'distro-space', '-o', 'name'] }}"
+      changed_when: false
+
+    - name: Require existing local-path storage class
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['get', 'storageclass', 'local-path', '-o', 'name'] }}"
+      changed_when: false
+
+    - name: Read available host memory
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '/^MemAvailable:/ {print int($2 / 1024)}'
+          - /proc/meminfo
+      register: distro_postgres_available_memory
+      changed_when: false
+
+    - name: Report available host memory
+      ansible.builtin.debug:
+        msg: >-
+          Available memory:
+          {{ distro_postgres_available_memory.stdout | trim }} MiB.
+          PostgreSQL startup threshold:
+          {{ distro_postgres_min_available_memory_mb }} MiB.
+          PostgreSQL will not be started by this playbook.
+
+    - name: Verify that both PostgreSQL schema files match
+      ansible.builtin.assert:
+        that:
+          - lookup('file', distro_repo_root + '/pgdb.sql') == lookup('file', distro_repo_root + '/k3s/migration-postgres/schema.sql')
+        fail_msg: "PostgreSQL schema files differ."
+
+    - name: Inspect existing PostgreSQL StatefulSet
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'statefulset', 'postgres', '--ignore-not-found', '-o', 'jsonpath={.spec.replicas}'] }}"
+      register: distro_postgres_existing
+      changed_when: false
+
+    - name: Refuse to modify a running PostgreSQL instance
+      ansible.builtin.assert:
+        that:
+          - distro_postgres_existing.stdout | trim in ['', '0']
+        fail_msg: "PostgreSQL is already running. Use a reviewed maintenance procedure."
+
+    - name: Fingerprint initial PostgreSQL credentials
+      ansible.builtin.set_fact:
+        distro_postgres_credentials_hash: >-
+          {{
+            [
+              distro_postgres_db,
+              distro_postgres_admin_user,
+              distro_postgres_admin_password
+            ] | to_json | hash('sha256')
+          }}
+      no_log: true
+
+    - name: Inspect existing PostgreSQL credential fingerprint
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'secret', 'postgres-secret', '--ignore-not-found', '-o', 'jsonpath={.metadata.name}|{.metadata.annotations.distro-credentials-hash}'] }}"
+      register: distro_postgres_existing_credentials
+      changed_when: false
+      no_log: true
+
+    - name: Refuse implicit PostgreSQL credential rotation
+      ansible.builtin.assert:
+        that:
+          - distro_postgres_existing_credentials.stdout in ['', 'postgres-secret|' + distro_postgres_credentials_hash]
+        fail_msg: "PostgreSQL credentials changed or are unmanaged."
+      no_log: true
+
+    - name: Create PostgreSQL manifest directory
+      ansible.builtin.file:
+        path: "{{ distro_postgres_remote_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Copy explicitly listed PostgreSQL manifests
+      ansible.builtin.copy:
+        src: "{{ distro_repo_root }}/k3s/migration-postgres/{{ item }}"
+        dest: "{{ distro_postgres_remote_root }}/{{ item }}"
+        owner: root
+        group: root
+        mode: '0600'
+      loop:
+        - kustomization.yaml
+        - postgres.yaml
+        - schema.sql
+
+    - name: Validate PostgreSQL manifests without applying them
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['apply', '--dry-run=server', '-k', distro_postgres_remote_root] }}"
+      changed_when: false
+
+    - name: Create initial PostgreSQL Secret via stdin
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['apply', '-f', '-'] }}"
+        stdin: "{{ lookup('template', 'postgres-secret.yaml.j2') }}"
+      register: distro_postgres_secret_result
+      changed_when: "'created' in distro_postgres_secret_result.stdout or 'configured' in distro_postgres_secret_result.stdout"
+      no_log: true
+      diff: false
+
+    - name: Apply isolated PostgreSQL resources
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['apply', '-k', distro_postgres_remote_root] }}"
+      register: distro_postgres_apply
+      changed_when: "'created' in distro_postgres_apply.stdout or 'configured' in distro_postgres_apply.stdout"
+
+    - name: Verify PostgreSQL remains stopped
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'statefulset', 'postgres', '-o', 'jsonpath={.spec.replicas}'] }}"
+      register: distro_postgres_replicas
+      changed_when: false
+
+    - name: Confirm preparation completed without starting PostgreSQL
+      ansible.builtin.assert:
+        that:
+          - distro_postgres_replicas.stdout | trim == '0'
+        success_msg: "PostgreSQL infrastructure prepared. MySQL remains primary."

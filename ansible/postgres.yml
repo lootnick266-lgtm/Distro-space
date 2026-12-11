@@ -1,0 +1,17 @@
+---
+- name: Prepare PostgreSQL migration infrastructure
+  hosts: distro
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Require explicit PostgreSQL preparation
+      ansible.builtin.assert:
+        that:
+          - distro_postgres_enabled | default(false) | bool
+        fail_msg: "Explicitly set distro_postgres_enabled=true."
+
+    - name: Prepare PostgreSQL resources
+      ansible.builtin.include_role:
+        name: distro
+        tasks_from: postgres.yml

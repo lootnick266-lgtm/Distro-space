@@ -10,3 +10,8 @@ distro_grafana_admin_password: ""
 distro_registry_username: ""
 distro_registry_token: ""
 distro_telegram_bot_token: ""
+# PostgreSQL migration credentials.
+# Replace only in the private encrypted Vault file.
+distro_postgres_admin_password: ""
+distro_postgres_app_password: ""
+distro_postgres_replication_password: ""
