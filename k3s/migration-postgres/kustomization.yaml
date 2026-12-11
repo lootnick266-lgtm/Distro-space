@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: distro-space
+
+resources:
+  - postgres.yaml
+
+configMapGenerator:
+  - name: postgres-init
+    files:
+      - schema.sql
