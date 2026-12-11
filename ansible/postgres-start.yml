@@ -1,0 +1,23 @@
+---
+- name: Start isolated PostgreSQL migration database
+  hosts: distro
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  serial: 1
+
+  tasks:
+    - name: Require explicit PostgreSQL startup permission
+      ansible.builtin.assert:
+        that:
+          - distro_postgres_enabled | default(false) | bool
+          - distro_postgres_start_enabled | default(false) | bool
+          - not ansible_check_mode
+        fail_msg: >-
+          PostgreSQL startup requires explicit preparation
+          and startup permissions.
+
+    - name: Start PostgreSQL migration database
+      ansible.builtin.include_role:
+        name: distro
+        tasks_from: postgres-start.yml

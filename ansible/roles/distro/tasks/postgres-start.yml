@@ -1,0 +1,174 @@
+---
+- name: Validate PostgreSQL startup configuration
+  ansible.builtin.assert:
+    that:
+      - distro_postgres_enabled | bool
+      - distro_postgres_start_enabled | bool
+      - distro_postgres_min_available_memory_mb | int >= 768
+      - distro_postgres_min_available_disk_mb | int >= 10240
+      - distro_postgres_admin_password | length >= 32
+      - distro_postgres_app_password | length >= 32
+      - distro_postgres_replication_password | length >= 32
+      - distro_postgres_admin_password != distro_postgres_app_password
+      - distro_postgres_admin_password != distro_postgres_replication_password
+      - distro_postgres_app_password != distro_postgres_replication_password
+      - distro_postgres_admin_user == 'distro_pg_admin'
+      - distro_postgres_app_user == 'distro_app'
+      - distro_postgres_replication_user == 'distro_repl'
+      - distro_postgres_db == 'chatbot_support'
+    fail_msg: "Invalid PostgreSQL startup configuration."
+  no_log: true
+
+- name: Read available host memory
+  ansible.builtin.command:
+    argv:
+      - awk
+      - '/^MemAvailable:/ {print int($2 / 1024)}'
+      - /proc/meminfo
+  register: distro_pg_memory
+  changed_when: false
+
+- name: Read available disk space
+  ansible.builtin.command:
+    argv:
+      - df
+      - -BM
+      - --output=avail
+      - /var/lib/rancher/k3s
+  register: distro_pg_disk
+  changed_when: false
+
+- name: Enforce PostgreSQL resource preflight
+  ansible.builtin.assert:
+    that:
+      - distro_pg_memory.stdout | trim | int >= distro_postgres_min_available_memory_mb | int
+      - distro_pg_disk.stdout_lines[-1] | trim | replace('M', '') | int >= distro_postgres_min_available_disk_mb | int
+    fail_msg: "Insufficient resources for PostgreSQL startup."
+    success_msg: "PostgreSQL resource preflight passed."
+
+- name: Read existing PostgreSQL StatefulSet
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'statefulset', 'postgres', '-o', 'json'] }}"
+  register: distro_pg_statefulset
+  changed_when: false
+
+- name: Require stopped PostgreSQL StatefulSet
+  ansible.builtin.assert:
+    that:
+      - (distro_pg_statefulset.stdout | from_json).spec.replicas | int == 0
+      - (distro_pg_statefulset.stdout | from_json).status.replicas | default(0) | int == 0
+    fail_msg: "PostgreSQL is not fully stopped."
+
+- name: Inspect PostgreSQL PVC
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'pvc', 'postgres-data-postgres-0', '--ignore-not-found', '-o', 'name'] }}"
+  register: distro_pg_existing_pvc
+  changed_when: false
+
+- name: Refuse automatic initialization over existing PostgreSQL data
+  ansible.builtin.assert:
+    that:
+      - distro_pg_existing_pvc.stdout | trim == ''
+    fail_msg: >-
+      PostgreSQL PVC already exists.
+      Use a separate reviewed recovery or restart procedure.
+      Existing data will not be modified.
+
+- name: Calculate expected administrative credential fingerprint
+  ansible.builtin.set_fact:
+    distro_pg_expected_hash: >-
+      {{
+        [
+          distro_postgres_db,
+          distro_postgres_admin_user,
+          distro_postgres_admin_password
+        ] | to_json | hash('sha256')
+      }}
+  no_log: true
+
+- name: Read PostgreSQL administrative Secret
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'secret', 'postgres-secret', '-o', 'json'] }}"
+  register: distro_pg_secret
+  changed_when: false
+  no_log: true
+
+- name: Verify PostgreSQL administrative credentials
+  ansible.builtin.assert:
+    that:
+      - (distro_pg_secret.stdout | from_json).metadata.annotations['distro-credentials-hash'] == distro_pg_expected_hash
+      - (distro_pg_secret.stdout | from_json).data.POSTGRES_USER | b64decode == distro_postgres_admin_user
+      - (distro_pg_secret.stdout | from_json).data.POSTGRES_DB | b64decode == distro_postgres_db
+      - (distro_pg_secret.stdout | from_json).data.POSTGRES_PASSWORD | b64decode == distro_postgres_admin_password
+    fail_msg: "PostgreSQL Secret does not match Vault credentials."
+  no_log: true
+
+- name: Start and initialize PostgreSQL
+  block:
+    - name: Scale PostgreSQL StatefulSet to one replica
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'scale', 'statefulset/postgres', '--current-replicas=0', '--replicas=1'] }}"
+      changed_when: true
+
+    - name: Wait for PostgreSQL readiness
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/postgres', '--timeout=' + (distro_postgres_start_timeout | string) + 's'] }}"
+      changed_when: false
+
+    - name: Initialize restricted PostgreSQL roles
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', '-i', 'postgres-0', '--', 'sh', '-ec', 'export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql -X -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -v ON_ERROR_STOP=1'] }}"
+        stdin: "{{ lookup('template', 'postgres-roles.sql.j2') }}"
+      changed_when: true
+      no_log: true
+      diff: false
+
+    - name: Verify PostgreSQL schema version
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', 'postgres-0', '--', 'sh', '-ec', 'export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql -X -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -Atqc \"SELECT version FROM schema_version\"'] }}"
+      register: distro_pg_schema_version
+      changed_when: false
+
+    - name: Confirm expected schema version
+      ansible.builtin.assert:
+        that:
+          - distro_pg_schema_version.stdout | trim == '1'
+        fail_msg: "Unexpected PostgreSQL schema version."
+
+    - name: Read memory after PostgreSQL startup
+      ansible.builtin.command:
+        argv:
+          - awk
+          - '/^MemAvailable:/ {print int($2 / 1024)}'
+          - /proc/meminfo
+      register: distro_pg_memory_after
+      changed_when: false
+
+    - name: Require sufficient remaining host memory
+      ansible.builtin.assert:
+        that:
+          - distro_pg_memory_after.stdout | trim | int >= 384
+        fail_msg: "Host memory reserve is too low."
+
+    - name: Report successful PostgreSQL startup
+      ansible.builtin.debug:
+        msg:
+          - "PostgreSQL started successfully."
+          - "Restricted database roles initialized."
+          - "Available memory before: {{ distro_pg_memory.stdout | trim }} MiB."
+          - "Available memory after: {{ distro_pg_memory_after.stdout | trim }} MiB."
+          - "MySQL remains primary."
+
+  rescue:
+    - name: Stop PostgreSQL after failed startup
+      ansible.builtin.command:
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'scale', 'statefulset/postgres', '--replicas=0'] }}"
+      changed_when: true
+
+    - name: Report failed PostgreSQL startup
+      ansible.builtin.fail:
+        msg: >-
+          PostgreSQL startup failed and scale-down was requested.
+          The PostgreSQL PVC has been preserved.
+          Inspect the StatefulSet, pods and events before retrying.
+          MySQL remains primary.

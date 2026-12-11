@@ -71,3 +71,12 @@ distro_postgres_replication_password: ""
 
 distro_postgres_min_available_memory_mb: 768
 distro_postgres_remote_root: "{{ distro_remote_root }}/migration-postgres"
+
+# Explicit PostgreSQL startup permission.
+distro_postgres_start_enabled: false
+
+# Minimum free disk space before PostgreSQL startup.
+distro_postgres_min_available_disk_mb: 10240
+
+# Maximum time to wait for PostgreSQL readiness.
+distro_postgres_start_timeout: 300
