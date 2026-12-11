@@ -53,20 +53,56 @@ def pods_ready(items):
 def workloads_ready(items):
     require(items, 'No workload controllers returned')
     for resource in items:
-        name = resource['metadata']['name']
+        metadata = resource['metadata']
+        name = metadata['name']
         status, spec = resource.get('status', {}), resource['spec']
-        require(status.get('observedGeneration', 0) >= resource['metadata'].get('generation', 1),
-                f'{name}: controller has not observed latest generation')
+
+        require(
+            status.get('observedGeneration', 0)
+            >= metadata.get('generation', 1),
+            f'{name}: controller has not observed latest generation'
+        )
+
         if resource['kind'] == 'DaemonSet':
             desired = status.get('desiredNumberScheduled', 0)
-            require(desired > 0 and status.get('numberReady', 0) == desired
-                    and status.get('updatedNumberScheduled', 0) == desired,
-                    f'{name}: DaemonSet not fully ready/updated')
+            require(
+                desired > 0
+                and status.get('numberReady', 0) == desired
+                and status.get('updatedNumberScheduled', 0) == desired,
+                f'{name}: DaemonSet not fully ready/updated'
+            )
         else:
             desired = spec.get('replicas', 1)
-            require(desired > 0 and status.get('readyReplicas', 0) == desired
-                    and status.get('updatedReplicas', 0) == desired,
-                    f'{name}: replicas not fully ready/updated, or scaled to zero')
+
+            intentionally_stopped_postgres = (
+                resource['kind'] == 'StatefulSet'
+                and name == 'postgres'
+                and metadata.get('namespace') == 'distro-space'
+                and desired == 0
+            )
+
+            if intentionally_stopped_postgres:
+                require(
+                    all(
+                        status.get(field, 0) == 0
+                        for field in [
+                            'replicas',
+                            'readyReplicas',
+                            'currentReplicas',
+                            'updatedReplicas',
+                            'availableReplicas',
+                        ]
+                    ),
+                    f'{name}: migration PostgreSQL is not fully stopped'
+                )
+                continue
+
+            require(
+                desired > 0
+                and status.get('readyReplicas', 0) == desired
+                and status.get('updatedReplicas', 0) == desired,
+                f'{name}: replicas not fully ready/updated, or scaled to zero'
+            )
 
 
 def targets_ready(items, max_age, now=None):
