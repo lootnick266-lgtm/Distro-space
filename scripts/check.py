@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+import check_postgres as postgres_checks
+
 try:
     import yaml
 except ImportError:
@@ -182,6 +184,13 @@ def check_go():
     run(['go', 'vet', './...'], cwd=module, env=env)
 
 
+def check_postgres():
+    try:
+        postgres_checks.run_checks()
+    except postgres_checks.PostgresCheckError as exc:
+        raise CheckError(str(exc)) from exc
+
+
 def check_monitoring():
     prom = image('PROMETHEUS_CHECK_IMAGE', 'quay.io/prometheus/prometheus:v3.15.1-distroless')
     am = image('ALERTMANAGER_CHECK_IMAGE', 'quay.io/prometheus/alertmanager:v0.34.1')
@@ -226,7 +235,8 @@ def check_checker():
 
 def main():
     checks = {'checker': check_checker, 'secrets': check_secrets, 'yaml': check_yaml, 'php': check_php,
-              'go': check_go, 'monitoring': check_monitoring, 'ansible': check_ansible}
+              'go': check_go, 'monitoring': check_monitoring, 'ansible': check_ansible,
+              'postgres': check_postgres}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only', choices=checks, help='Run a single check group')
     args = parser.parse_args()

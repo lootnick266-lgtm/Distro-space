@@ -25,6 +25,7 @@ jobs:
       PHP_CHECK_IMAGE: php:8.2.36-cli-alpine3.24
       PROMETHEUS_CHECK_IMAGE: quay.io/prometheus/prometheus:v3.15.1-distroless
       ALERTMANAGER_CHECK_IMAGE: quay.io/prometheus/alertmanager:v0.34.1
+      POSTGRES_CHECK_IMAGE: postgres:17.12-bookworm
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,6 +52,7 @@ jobs:
           docker pull "$PHP_CHECK_IMAGE"
           docker pull "$PROMETHEUS_CHECK_IMAGE"
           docker pull "$ALERTMANAGER_CHECK_IMAGE"
+          docker pull "$POSTGRES_CHECK_IMAGE"
       - name: Run the same checks as locally
         run: bash scripts/check.sh
 
