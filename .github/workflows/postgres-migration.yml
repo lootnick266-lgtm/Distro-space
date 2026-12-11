@@ -11,6 +11,7 @@ on:
         options:
           - prepare
           - start
+          - resume
 
 permissions:
   contents: read
@@ -90,7 +91,7 @@ jobs:
 
           operation = os.environ['POSTGRES_OPERATION']
 
-          if operation not in {'prepare', 'start'}:
+          if operation not in {'prepare', 'start', 'resume'}:
               raise SystemExit('Invalid PostgreSQL operation.')
 
           password_names = [
@@ -213,7 +214,7 @@ jobs:
           secrets = dict(
               distro_postgres_enabled=True,
               distro_postgres_start_enabled=(
-                  operation == 'start'
+                  operation in {'start', 'resume'}
               ),
               distro_postgres_admin_password=os.environ[
                   'POSTGRES_ADMIN_PASSWORD'
@@ -225,6 +226,9 @@ jobs:
                   'POSTGRES_REPLICATION_PASSWORD'
               ],
           )
+
+          if operation in {'start', 'resume'}:
+              secrets['distro_postgres_start_mode'] = operation
 
           save(
               'postgres-secrets.yml',
@@ -263,6 +267,14 @@ jobs:
 
       - name: Start and initialize PostgreSQL
         if: inputs.operation == 'start'
+        working-directory: ansible
+        run: |
+          ansible-playbook postgres-start.yml \
+            -i "$RUNNER_TEMP/distro-postgres/inventory.yml" \
+            -e "@$RUNNER_TEMP/distro-postgres/postgres-secrets.yml"
+
+      - name: Resume existing PostgreSQL database
+        if: inputs.operation == 'resume'
         working-directory: ansible
         run: |
           ansible-playbook postgres-start.yml \

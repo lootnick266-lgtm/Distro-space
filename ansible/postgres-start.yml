@@ -1,5 +1,5 @@
 ---
-- name: Start isolated PostgreSQL migration database
+- name: Start or resume isolated PostgreSQL migration database
   hosts: distro
   become: true
   gather_facts: true
@@ -17,7 +17,20 @@
           PostgreSQL startup requires explicit preparation
           and startup permissions.
 
-    - name: Start PostgreSQL migration database
+    - name: Require explicit PostgreSQL startup mode
+      ansible.builtin.assert:
+        that:
+          - distro_postgres_start_mode is defined
+          - (distro_postgres_start_mode | default('')) in ['start', 'resume']
+        fail_msg: >-
+          PostgreSQL startup mode must be explicitly selected.
+          Supported modes are start and resume.
+
+    - name: Report requested PostgreSQL operation
+      ansible.builtin.debug:
+        msg: "Requested PostgreSQL operation: {{ distro_postgres_start_mode }}"
+
+    - name: Start or resume PostgreSQL migration database
       ansible.builtin.include_role:
         name: distro
         tasks_from: postgres-start.yml

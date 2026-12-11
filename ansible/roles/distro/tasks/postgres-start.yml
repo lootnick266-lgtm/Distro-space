@@ -5,6 +5,7 @@
       - distro_postgres_enabled | bool
       - distro_postgres_start_enabled | bool
       - not ansible_check_mode
+      - (distro_postgres_start_mode | default('start')) in ['start', 'resume']
       - distro_postgres_min_available_memory_mb | int >= 768
       - distro_postgres_min_available_disk_mb | int >= 10240
       - distro_postgres_min_memory_after_start_mb | int >= 384
@@ -25,6 +26,14 @@
       - distro_postgres_db == 'chatbot_support'
     fail_msg: "Invalid PostgreSQL startup configuration."
   no_log: true
+
+- name: Set effective PostgreSQL startup mode
+  ansible.builtin.set_fact:
+    distro_pg_effective_mode: "{{ distro_postgres_start_mode | default('start') }}"
+
+- name: Report selected PostgreSQL startup mode
+  ansible.builtin.debug:
+    msg: "POSTGRES_START_MODE={{ distro_pg_effective_mode }}"
 
 - name: Read available host memory
   ansible.builtin.command:
@@ -80,7 +89,7 @@
 
 - name: Inspect PostgreSQL PVC
   ansible.builtin.command:
-    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'pvc', 'postgres-data-postgres-0', '--ignore-not-found', '-o', 'name'] }}"
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'pvc', 'postgres-data-postgres-0', '--ignore-not-found', '-o', 'json'] }}"
   register: distro_pg_existing_pvc
   changed_when: false
 
@@ -90,8 +99,18 @@
       - distro_pg_existing_pvc.stdout | trim == ''
     fail_msg: >-
       PostgreSQL PVC already exists.
-      Use a separate reviewed recovery or restart procedure.
+      Use the explicitly selected resume mode.
       Existing data will not be modified.
+  when: distro_pg_effective_mode == 'start'
+
+- name: Require existing PostgreSQL PVC for resume
+  ansible.builtin.assert:
+    that:
+      - distro_pg_existing_pvc.stdout | trim | length > 0
+    fail_msg: >-
+      PostgreSQL PVC does not exist.
+      Resume mode cannot initialize a new database.
+  when: distro_pg_effective_mode == 'resume'
 
 - name: Calculate expected administrative credential fingerprint
   ansible.builtin.set_fact:
@@ -119,19 +138,66 @@
       - (distro_pg_secret.stdout | from_json).data.POSTGRES_USER | b64decode == distro_postgres_admin_user
       - (distro_pg_secret.stdout | from_json).data.POSTGRES_DB | b64decode == distro_postgres_db
       - (distro_pg_secret.stdout | from_json).data.POSTGRES_PASSWORD | b64decode == distro_postgres_admin_password
-    fail_msg: "PostgreSQL Secret does not match Vault credentials."
+    fail_msg: "PostgreSQL Secret does not match supplied credentials."
   no_log: true
 
 - name: Verify storage protection before PostgreSQL startup
   ansible.builtin.import_tasks: postgres-storage-verify.yml
 
-- name: Start and initialize PostgreSQL
+- name: Validate existing PostgreSQL storage before resume
+  when: distro_pg_effective_mode == 'resume'
   block:
-    - name: Scale PostgreSQL StatefulSet to one replica
-      ansible.builtin.command:
-        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'scale', 'statefulset/postgres', '--current-replicas=0', '--replicas=1'] }}"
-      changed_when: true
+    - name: Verify existing PostgreSQL PVC
+      ansible.builtin.assert:
+        that:
+          - (distro_pg_existing_pvc.stdout | from_json).status.phase == 'Bound'
+          - (distro_pg_existing_pvc.stdout | from_json).spec.storageClassName == distro_postgres_storage_class
+          - (distro_pg_existing_pvc.stdout | from_json).spec.volumeName | length > 0
+          - (distro_pg_existing_pvc.stdout | from_json).metadata.deletionTimestamp is not defined
+        fail_msg: "Existing PostgreSQL PVC is not safe for resume."
 
+    - name: Read existing PostgreSQL PersistentVolume
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            [
+              'get',
+              'pv',
+              (distro_pg_existing_pvc.stdout | from_json).spec.volumeName,
+              '-o',
+              'json'
+            ]
+          }}
+      register: distro_pg_existing_pv
+      changed_when: false
+
+    - name: Verify existing PostgreSQL PersistentVolume
+      ansible.builtin.assert:
+        that:
+          - (distro_pg_existing_pv.stdout | from_json).status.phase == 'Bound'
+          - (distro_pg_existing_pv.stdout | from_json).spec.persistentVolumeReclaimPolicy == 'Retain'
+          - (distro_pg_existing_pv.stdout | from_json).spec.storageClassName == distro_postgres_storage_class
+          - (distro_pg_existing_pv.stdout | from_json).spec.claimRef.namespace == 'distro-space'
+          - (distro_pg_existing_pv.stdout | from_json).spec.claimRef.name == 'postgres-data-postgres-0'
+          - (distro_pg_existing_pv.stdout | from_json).spec.claimRef.uid == (distro_pg_existing_pvc.stdout | from_json).metadata.uid
+          - (distro_pg_existing_pv.stdout | from_json).metadata.deletionTimestamp is not defined
+        fail_msg: "Existing PostgreSQL PersistentVolume is not safe for resume."
+
+    - name: Report existing PostgreSQL storage validation
+      ansible.builtin.debug:
+        msg:
+          - "POSTGRES_EXISTING_STORAGE=OK"
+          - "Existing PVC and PV will be reused."
+          - "Role initialization will be skipped."
+
+- name: Scale PostgreSQL StatefulSet to one replica
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'scale', 'statefulset/postgres', '--current-replicas=0', '--replicas=1'] }}"
+  changed_when: true
+
+- name: Validate running PostgreSQL
+  block:
     - name: Wait for PostgreSQL readiness
       ansible.builtin.command:
         argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/postgres', '--timeout=' + (distro_postgres_start_timeout | string) + 's'] }}"
@@ -149,6 +215,7 @@
           - (distro_pg_bound_pvc.stdout | from_json).status.phase == 'Bound'
           - (distro_pg_bound_pvc.stdout | from_json).spec.storageClassName == distro_postgres_storage_class
           - (distro_pg_bound_pvc.stdout | from_json).spec.volumeName | length > 0
+          - (distro_pg_bound_pvc.stdout | from_json).metadata.deletionTimestamp is not defined
         fail_msg: "PostgreSQL PVC binding validation failed."
 
     - name: Read bound PostgreSQL PersistentVolume
@@ -170,25 +237,28 @@
     - name: Verify actual PostgreSQL volume retention policy
       ansible.builtin.assert:
         that:
+          - (distro_pg_bound_pv.stdout | from_json).status.phase == 'Bound'
           - (distro_pg_bound_pv.stdout | from_json).spec.persistentVolumeReclaimPolicy == 'Retain'
           - (distro_pg_bound_pv.stdout | from_json).spec.storageClassName == distro_postgres_storage_class
           - (distro_pg_bound_pv.stdout | from_json).spec.claimRef.namespace == 'distro-space'
           - (distro_pg_bound_pv.stdout | from_json).spec.claimRef.name == 'postgres-data-postgres-0'
+          - (distro_pg_bound_pv.stdout | from_json).spec.claimRef.uid == (distro_pg_bound_pvc.stdout | from_json).metadata.uid
+          - (distro_pg_bound_pv.stdout | from_json).metadata.deletionTimestamp is not defined
         fail_msg: "PostgreSQL PersistentVolume protection validation failed."
 
-    - name: Initialize restricted PostgreSQL roles
-      ansible.builtin.command:
-        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', '-i', 'postgres-0', '--', 'sh', '-ec', 'export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql -X -w -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -v ON_ERROR_STOP=1'] }}"
-        stdin: "{{ lookup('template', 'postgres-roles.sql.j2') }}"
-      changed_when: true
-      no_log: true
-      diff: false
-
-    - name: Verify PostgreSQL authentication and privileges
-      ansible.builtin.import_tasks: postgres-auth-verify.yml
+    - name: Verify original PostgreSQL storage was preserved
+      ansible.builtin.assert:
+        that:
+          - (distro_pg_bound_pvc.stdout | from_json).metadata.uid == (distro_pg_existing_pvc.stdout | from_json).metadata.uid
+          - (distro_pg_bound_pv.stdout | from_json).metadata.uid == (distro_pg_existing_pv.stdout | from_json).metadata.uid
+          - (distro_pg_bound_pvc.stdout | from_json).spec.volumeName == (distro_pg_existing_pvc.stdout | from_json).spec.volumeName
+        fail_msg: "PostgreSQL storage identity changed during resume."
+        success_msg: "Original PostgreSQL PVC and PV preserved."
+      when: distro_pg_effective_mode == 'resume'
 
     - name: Verify PostgreSQL schema version
       ansible.builtin.command:
+        expand_argument_vars: false
         argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', 'postgres-0', '--', 'sh', '-ec', 'export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql -X -w -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -Atqc \"SELECT version FROM schema_version\"'] }}"
       register: distro_pg_schema_version
       changed_when: false
@@ -198,6 +268,26 @@
         that:
           - distro_pg_schema_version.stdout | trim == '1'
         fail_msg: "Unexpected PostgreSQL schema version."
+
+    - name: Initialize restricted PostgreSQL roles
+      ansible.builtin.command:
+        expand_argument_vars: false
+        argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', '-i', 'postgres-0', '--', 'sh', '-ec', 'export PGPASSWORD=\"$POSTGRES_PASSWORD\"; exec psql -X -w -h 127.0.0.1 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -v ON_ERROR_STOP=1'] }}"
+        stdin: "{{ lookup('template', 'postgres-roles.sql.j2') }}"
+      changed_when: true
+      no_log: true
+      diff: false
+      when: distro_pg_effective_mode == 'start'
+
+    - name: Report skipped role initialization during resume
+      ansible.builtin.debug:
+        msg: >-
+          Existing PostgreSQL roles will be validated.
+          No roles or passwords will be recreated or modified.
+      when: distro_pg_effective_mode == 'resume'
+
+    - name: Verify PostgreSQL authentication and privileges
+      ansible.builtin.import_tasks: postgres-auth-verify.yml
 
     - name: Read memory after PostgreSQL startup
       ansible.builtin.command:
@@ -217,6 +307,7 @@
     - name: Report successful PostgreSQL startup
       ansible.builtin.debug:
         msg:
+          - "POSTGRES_START_MODE={{ distro_pg_effective_mode }}"
           - "POSTGRES_STARTUP=OK"
           - "POSTGRES_STORAGE=OK"
           - "POSTGRES_AUTH_AND_PRIVILEGES=OK"
@@ -226,6 +317,13 @@
           - "MySQL remains primary."
 
   rescue:
+    - name: Report failed PostgreSQL validation stage
+      ansible.builtin.debug:
+        msg: >-
+          PostgreSQL validation failed at task:
+          {{ ansible_failed_task.name | default('unknown') }}.
+          Sensitive task output is not included.
+
     - name: Stop PostgreSQL after failed startup
       ansible.builtin.command:
         argv: "{{ distro_kubectl + ['-n', 'distro-space', 'scale', 'statefulset/postgres', '--replicas=0'] }}"

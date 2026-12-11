@@ -1,6 +1,7 @@
 ---
 - name: Verify PostgreSQL authentication for all roles
   ansible.builtin.command:
+    expand_argument_vars: false
     argv: >-
       {{
         distro_kubectl +
@@ -13,8 +14,15 @@
           '--',
           'sh',
           '-ec',
-          'IFS= read -r PGPASSWORD;
+          'export LC_ALL=C;
+          if ! IFS= read -r PGPASSWORD;
+          then exit 41;
+          fi;
+          if [ -z "$PGPASSWORD" ];
+          then exit 42;
+          fi;
           export PGPASSWORD;
+          export PGCONNECT_TIMEOUT=5;
           exec psql -X -w
           -h 127.0.0.1
           -U "$1"
@@ -25,6 +33,7 @@
         ]
       }}
     stdin: "{{ item.password }}"
+    stdin_add_newline: true
   loop:
     - username: "{{ distro_postgres_admin_user }}"
       password: "{{ distro_postgres_admin_password }}"
@@ -36,15 +45,92 @@
       password: "{{ distro_postgres_replication_password }}"
   register: distro_postgres_auth_result
   changed_when: false
-  failed_when: >-
-    distro_postgres_auth_result.rc != 0
-    or
-    distro_postgres_auth_result.stdout | trim != item.username
+  failed_when: false
   no_log: true
   diff: false
 
+- name: Build sanitized PostgreSQL authentication report
+  ansible.builtin.set_fact:
+    distro_postgres_auth_report: >-
+      {{
+        distro_postgres_auth_report | default([]) +
+        [
+          {
+            'username': item.item.username,
+            'rc': item.rc | default(-1),
+            'authenticated':
+              (
+                item.rc | default(-1) == 0
+                and
+                item.stdout | default('') | trim
+                == item.item.username
+              ),
+            'diagnostic':
+              (
+                'STDIN_READ_FAILED'
+                if item.rc | default(-1) == 41
+                else
+                'EMPTY_PASSWORD'
+                if item.rc | default(-1) == 42
+                else
+                'PASSWORD_REJECTED'
+                if 'password authentication failed'
+                in item.stderr | default('')
+                else
+                'CONNECTION_REFUSED'
+                if 'Connection refused'
+                in item.stderr | default('')
+                else
+                'DATABASE_OR_ROLE_ACCESS_DENIED'
+                if 'permission denied'
+                in item.stderr | default('')
+                else
+                'SUCCESS'
+                if (
+                  item.rc | default(-1) == 0
+                  and
+                  item.stdout | default('') | trim
+                  == item.item.username
+                )
+                else
+                'UNEXPECTED_ERROR'
+              )
+          }
+        ]
+      }}
+  loop: "{{ distro_postgres_auth_result.results }}"
+  no_log: true
+  diff: false
+
+- name: Report sanitized PostgreSQL authentication results
+  ansible.builtin.debug:
+    msg:
+      username: "{{ item.username }}"
+      return_code: "{{ item.rc }}"
+      authenticated: "{{ item.authenticated }}"
+      diagnostic: "{{ item.diagnostic }}"
+  loop: "{{ distro_postgres_auth_report }}"
+  loop_control:
+    label: "{{ item.username }}"
+
+- name: Require successful authentication for every PostgreSQL role
+  ansible.builtin.assert:
+    that:
+      - distro_postgres_auth_report | length == 3
+      - >-
+        distro_postgres_auth_report
+        | selectattr('authenticated', 'equalto', true)
+        | list
+        | length == 3
+    fail_msg: >-
+      PostgreSQL authentication validation failed.
+      Review the sanitized authentication report.
+    success_msg: >-
+      All PostgreSQL roles authenticated successfully.
+
 - name: Verify PostgreSQL rejects incorrect passwords
   ansible.builtin.command:
+    expand_argument_vars: false
     argv: >-
       {{
         distro_kubectl +
@@ -58,6 +144,7 @@
           '-ec',
           'export PGPASSWORD="invalid-migration-test-password";
           export LC_ALL=C;
+          export PGCONNECT_TIMEOUT=5;
           exec psql -X -w
           -h 127.0.0.1
           -U "$1"
@@ -81,6 +168,7 @@
 
 - name: Verify PostgreSQL role privileges
   ansible.builtin.command:
+    expand_argument_vars: false
     argv: >-
       {{
         distro_kubectl +
@@ -94,6 +182,7 @@
           'sh',
           '-ec',
           'export PGPASSWORD="$POSTGRES_PASSWORD";
+          export PGCONNECT_TIMEOUT=5;
           exec psql -X -w
           -h 127.0.0.1
           -U "$POSTGRES_USER"
@@ -109,6 +198,8 @@
     or
     'ROLE_PRIVILEGES_OK'
     not in distro_postgres_privilege_result.stdout
+  no_log: true
+  diff: false
 
 - name: Report successful PostgreSQL security validation
   ansible.builtin.debug:
