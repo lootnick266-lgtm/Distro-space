@@ -128,6 +128,7 @@ flowchart LR
 > - [Безопасность](docs/wiki/08-security-scanning.md)
 > - [План обновления k3s](docs/wiki/09-k3s-upgrade-plan.md)
 > - [История развития проекта](docs/wiki/10-project-history.md)
+> - [Миграция MySQL -> PGSQL](docs/wiki/migration.md)
 
 ## Лицензия
 
