@@ -173,7 +173,7 @@ class PostgresProbe:
                         '--env', 'POSTGRES_USER=probe_admin', '--env', 'POSTGRES_DB=probe',
                         '--env', 'POSTGRES_PASSWORD=' + self.password,
                         '--env', 'POSTGRES_HOST_AUTH_METHOD=scram-sha-256',
-                        '--env', 'POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C',
+                        '--env', 'POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C --auth-host=scram-sha-256 --auth-local=scram-sha-256',
                         resolved, 'postgres', '-c', 'listen_addresses=127.0.0.1',
                         '-c', 'shared_buffers=64MB', '-c', 'work_mem=2MB',
                         '-c', 'maintenance_work_mem=32MB', '-c', 'max_connections=12',
