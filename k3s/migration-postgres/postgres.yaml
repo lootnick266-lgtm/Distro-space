@@ -73,6 +73,7 @@ spec:
 
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -114,10 +115,24 @@ spec:
               mountPath: /docker-entrypoint-initdb.d
               readOnly: true
 
+            - name: postgres-run
+              mountPath: /var/run/postgresql
+
+            - name: postgres-tmp
+              mountPath: /tmp
+
       volumes:
         - name: init
           configMap:
             name: postgres-init
+
+        - name: postgres-run
+          emptyDir:
+            sizeLimit: 16Mi
+
+        - name: postgres-tmp
+          emptyDir:
+            sizeLimit: 64Mi
 
   volumeClaimTemplates:
     - metadata:
