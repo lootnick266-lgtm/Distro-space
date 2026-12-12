@@ -1,3 +1,4 @@
+
 ---
 - name: Require existing PostgreSQL StatefulSet
   ansible.builtin.command:
@@ -44,9 +45,37 @@
   register: distro_disabled_telegram
   changed_when: "'deleted' in distro_disabled_telegram.stdout"
 
-- name: Load safe Kustomize resource list
+# Build a PostgreSQL-only application overlay.
+# Keep the original base kustomization.yaml unchanged.
+# MySQL resources must never be reapplied by subsequent deployments.
+
+- name: Load PostgreSQL-only Kustomize resource list
   ansible.builtin.set_fact:
-    distro_base_config: "{{ lookup('file', distro_repo_root + '/k3s/base/kustomization.yaml') | from_yaml }}"
+    distro_base_config_raw: "{{ lookup('file', distro_repo_root + '/k3s/base/kustomization.yaml') | from_yaml }}"
+
+- name: Exclude legacy MySQL resources from application overlay
+  ansible.builtin.set_fact:
+    distro_base_config: >-
+      {{
+        distro_base_config_raw | combine({
+          'resources': (
+            distro_base_config_raw.resources
+            | reject('in', ['mysql-service.yaml', 'mysql-statefulset.yaml'])
+            | list
+          )
+        })
+      }}
+
+- name: Verify legacy MySQL resources are excluded
+  ansible.builtin.assert:
+    that:
+      - "'mysql-service.yaml' not in distro_base_config.resources"
+      - "'mysql-statefulset.yaml' not in distro_base_config.resources"
+      - "'redis-service.yaml' in distro_base_config.resources"
+      - "'redis-statefulset.yaml' in distro_base_config.resources"
+      - "'networkpolicy-allow.yaml' in distro_base_config.resources"
+      - "'networkpolicy-default-deny.yaml' in distro_base_config.resources"
+    fail_msg: "PostgreSQL-only overlay validation failed."
 
 - name: Validate resource paths before copying
   ansible.builtin.assert:
@@ -72,48 +101,14 @@
   ansible.builtin.set_fact:
     distro_db_migration_pending: false
 
-- name: Render a deployment-specific Kustomization
+- name: Render a deployment-specific PostgreSQL-only Kustomization
   ansible.builtin.template:
     src: kustomization.yaml.j2
     dest: "{{ distro_remote_root }}/base/kustomization.yaml"
     mode: '0600'
 
-- name: Inspect existing MySQL StatefulSet before changing its runtime user
-  ansible.builtin.command:
-    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'statefulset', 'db', '--ignore-not-found', '-o', 'name'] }}"
-  register: distro_existing_mysql
-  changed_when: false
-
-- name: Verify existing MySQL data ownership before replacing the running pod
-  ansible.builtin.command:
-    argv: >-
-      {{ distro_kubectl + ['-n', 'distro-space', 'exec', 'db-0', '-c', 'mysql', '--', 'sh', '-ec', 'test -d /var/lib/mysql/mysql; badroot=$(find /var/lib/mysql -maxdepth 0 ! \( -user 999 -perm -u=rwx -o -group 999 -perm -g=rwx \) -print 2>/dev/null); test -z "$badroot"; bad=$(find /var/lib/mysql -xdev -mindepth 1 ! -user 999 -print -quit 2>/dev/null); test -z "$bad"'] }}
-  when: distro_existing_mysql.stdout | trim | length > 0
-  changed_when: false
-  register: distro_mysql_ownership
-  failed_when: false
-
-- name: Refuse MySQL rollout when existing data ownership cannot be verified
-  ansible.builtin.assert:
-    that:
-      - distro_mysql_ownership.rc | default(1) == 0
-    fail_msg: "MySQL ownership preflight failed. Existing data files must belong to UID 999 and the mount root must allow UID/GID 999 access. Check the running pod and PVC permissions before retrying; no ownership changes were made."
-  when: distro_existing_mysql.stdout | trim | length > 0
-
-- name: Inspect existing MySQL binary version before changing its image
-  ansible.builtin.command:
-    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'exec', 'db-0', '-c', 'mysql', '--', 'mysqld', '--version'] }}"
-  when: distro_existing_mysql.stdout | trim | length > 0
-  register: distro_existing_mysql_version
-  changed_when: false
-
-- name: Refuse implicit MySQL major migration or downgrade
-  ansible.builtin.assert:
-    that:
-      - distro_existing_mysql_version.stdout is search('Ver 8[.]0[.][0-9]+ ')
-      - (distro_existing_mysql_version.stdout | regex_findall('Ver (8[.]0[.][0-9]+) ') | first | default('999.0.0')) is version('8.0.46', '<=')
-    fail_msg: "Existing MySQL must be in the 8.0 branch and not newer than the pinned target 8.0.46. No automatic major migration or downgrade is allowed."
-  when: distro_existing_mysql.stdout | trim | length > 0
+# Apply PHP, Nginx, Redis and other application resources.
+# MySQL is deliberately absent from this overlay.
 
 - name: Apply application resources
   ansible.builtin.command:
@@ -131,9 +126,11 @@
     - distro_telegram_credentials_changed | default(false)
     - "'deployment.apps/telegrambot configured' not in distro_application.stdout"
 
-- name: Wait for MySQL and initial schema
+# Wait for the PostgreSQL and Redis backends.
+
+- name: Wait for PostgreSQL
   ansible.builtin.command:
-    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/db', '--timeout=720s'] }}"
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/postgres', '--timeout=300s'] }}"
   changed_when: false
 
 - name: Wait for Redis session store
@@ -141,11 +138,15 @@
     argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'statefulset/redis', '--timeout=300s'] }}"
   changed_when: false
 
+# Wait for application workloads.
+
 - name: Wait for web workloads
   ansible.builtin.command:
     argv: "{{ distro_kubectl + ['-n', 'distro-space', 'rollout', 'status', 'deployment/' + item, '--timeout=300s'] }}"
   loop: "{{ ['php', 'nginx'] + (['telegrambot'] if distro_telegram_enabled else []) }}"
   changed_when: false
+
+# Verify that PHP really uses PostgreSQL.
 
 - name: Verify PHP uses PostgreSQL
   ansible.builtin.command:
@@ -174,6 +175,86 @@
         ]
       }}
   changed_when: false
+  no_log: true
+
+# Only after PostgreSQL and PHP have passed their checks,
+# remove the legacy MySQL StatefulSet.
+# Preserve its PVC.
+
+- name: Inspect legacy MySQL StatefulSet
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'statefulset', 'db', '--ignore-not-found', '-o', 'name'] }}"
+  register: distro_existing_mysql
+  changed_when: false
+
+- name: Inspect legacy MySQL PVC
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'pvc', 'db-data-db-0', '--ignore-not-found', '-o', 'name'] }}"
+  register: distro_mysql_pvc
+  changed_when: false
+
+- name: Require existing MySQL PVC before removing StatefulSet
+  ansible.builtin.assert:
+    that:
+      - distro_mysql_pvc.stdout | trim | length > 0
+    fail_msg: >-
+      MySQL StatefulSet exists but its expected PVC db-data-db-0
+      was not found. Refusing to remove MySQL.
+  when: distro_existing_mysql.stdout | trim | length > 0
+
+- name: Set MySQL PVC retention policy before removing StatefulSet
+  ansible.builtin.command:
+    argv: >-
+      {{
+        distro_kubectl +
+        [
+          '-n', 'distro-space',
+          'patch', 'statefulset/db',
+          '--type=merge',
+          '-p',
+          '{"spec":{"persistentVolumeClaimRetentionPolicy":{"whenDeleted":"Retain","whenScaled":"Retain"}}}'
+        ]
+      }}
+  register: distro_mysql_retention
+  changed_when: "'patched' in distro_mysql_retention.stdout"
+  when: distro_existing_mysql.stdout | trim | length > 0
+
+- name: Remove legacy MySQL StatefulSet
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'delete', 'statefulset/db', '--ignore-not-found', '--wait=true'] }}"
+  register: distro_removed_mysql
+  changed_when: "'deleted' in distro_removed_mysql.stdout"
+  when: distro_existing_mysql.stdout | trim | length > 0
+
+- name: Remove legacy MySQL Service
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'delete', 'service/db', '--ignore-not-found'] }}"
+  register: distro_removed_mysql_service
+  changed_when: "'deleted' in distro_removed_mysql_service.stdout"
+
+- name: Verify MySQL StatefulSet is absent
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'statefulset/db', '--ignore-not-found', '-o', 'name'] }}"
+  register: distro_mysql_remaining
+  changed_when: false
+
+- name: Verify MySQL PVC is retained
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'distro-space', 'get', 'pvc', 'db-data-db-0', '--ignore-not-found', '-o', 'name'] }}"
+  register: distro_mysql_pvc_after
+  changed_when: false
+  when: distro_existing_mysql.stdout | trim | length > 0
+
+- name: Confirm legacy MySQL removal and PVC preservation
+  ansible.builtin.assert:
+    that:
+      - distro_mysql_remaining.stdout | trim | length == 0
+      - distro_mysql_pvc_after.stdout | trim | length > 0
+    fail_msg: "MySQL StatefulSet removal or PVC retention verification failed."
+  when: distro_existing_mysql.stdout | trim | length > 0
+
+# Redis and its persistent data are deliberately untouched.
+# Configure daily chat retention after the web rollout.
 
 - name: Configure daily chat retention after the web rollout
   ansible.builtin.import_tasks: chat-retention.yml
