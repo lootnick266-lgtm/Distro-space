@@ -33,7 +33,6 @@ distro_node_ip: "{{ ansible_facts.default_ipv4.address }}"
 distro_monitoring_persistence: false
 distro_run_health_checks: true
 distro_nginx_exporter_image: docker.io/nginx/nginx-prometheus-exporter@sha256:bf76e58df548a13e52bd543ac70f6d3d667e14884e8b51c149bd81994ca75ccd
-distro_mysql_exporter_image: docker.io/prom/mysqld-exporter@sha256:afad0c59a154fea24ca5ea0e6f95f2b0b168601b111266963dc8a347715b5318
 distro_blackbox_image: docker.io/prom/blackbox-exporter@sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13
 
 # Use hostless Ingress when exposing the site by public IP.

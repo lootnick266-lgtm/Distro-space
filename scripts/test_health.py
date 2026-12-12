@@ -279,18 +279,18 @@ class HealthTests(unittest.TestCase):
             [{'value': [0, 'bad']}]
         ]:
             with self.subTest(result=result), self.assertRaises(health.HealthError):
-                health.metrics_up(result, 'mysql_up')
+                health.metrics_up(result, 'nginx_up')
 
         health.metrics_up(
             [{'value': [0, '1']}],
-            'mysql_up'
+            'nginx_up'
         )
 
     def test_stale_scrape_is_not_healthy(self):
         now = datetime.now(timezone.utc)
 
         target = {
-            'labels': {'job': 'mysql'},
+            'labels': {'job': 'nginx'},
             'health': 'up',
             'lastError': '',
             'lastScrape': (

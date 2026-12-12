@@ -1970,6 +1970,28 @@ purge-chat-history.sh.j2 не требуют изменений.
 Фактическое переключение production
 пока не выполнено.
 
+11.27.5. Вывод MySQL Exporter и ошибка финального health-check
+Первый боевой Deploy после переключения PostgreSQL дошёл до заключительных runtime smoke checks и остановился на проверке мониторинга:
+
+mysql_up: value is not 1
+
+При этом проверки nodes, Pod/controllers, PostgreSQL, Redis, PHP PDO, сайта/session, Alertmanager и Grafana прошли. Причина — health-check и Prometheus-конфигурация продолжали считать MySQL Exporter обязательным, хотя MySQL уже не используется приложением.
+
+В коде и конфигурации подготовлено отключение MySQL Exporter: удаление его манифеста из набора развёртывания, отказ от его Secret/credentials, удаление MySQL-specific Probe/alert и исключение mysql_up из обязательных runtime проверок. Старые Kubernetes-ресурсы экспортера должны удаляться явно, поскольку исключение YAML из Kustomize само по себе не удаляет уже созданные ресурсы.
+
+После этих изменений локально прошли:
+- python3 -m unittest discover -s scripts -p 'test_*.py' — 62 теста, OK;
+- bash scripts/check.sh — все группы PASS; PostgreSQL integration check корректно SKIP, так как локальный образ PostgreSQL отсутствует.
+Важно: эти локальные проверки не подтверждают успешный повторный боевой Deploy. На момент последней записи повторный Deploy после отключения MySQL Exporter ещё должен быть выполнен и подтверждён.
+11.27.6. Итог и критерии закрытия
+Выполнено:
+- PostgreSQL 17 развёрнут в k3s и используется PHP как основная БД;
+- PHP PDO authentication и реальное подключение к PostgreSQL проверены;
+- контрольные количества строк и максимальные ID пяти таблиц совпали с зафиксированными значениями исходной MySQL;
+- Redis session store и CSRF-защита сохранены;
+- PostgreSQL backup automation установлена;
+- локальные тесты и проверки Ansible/monitoring прошли.
+
 ## 12. Справочные материалы
 
 - [Архитектура и разделы проекта](README.md)

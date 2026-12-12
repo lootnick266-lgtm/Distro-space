@@ -167,6 +167,12 @@
         stdin: "{{ {'apiVersion': 'v1', 'kind': 'ConfigMap', 'metadata': {'name': 'distro-monitoring-state', 'namespace': 'monitoring'}, 'data': {'fingerprint': distro_monitoring_fingerprint}} | to_json }}"
       changed_when: true
 
+- name: Remove legacy MySQL exporter resources
+  ansible.builtin.command:
+    argv: "{{ distro_kubectl + ['-n', 'monitoring', 'delete', 'deployment/mysql-exporter', 'service/mysql-exporter', 'servicemonitor/mysql-exporter', 'probe/mysql-tcp', 'secret/mysql-exporter-credentials', '--ignore-not-found', '--wait=true'] }}"
+  register: distro_removed_mysql_exporter
+  changed_when: "'deleted' in distro_removed_mysql_exporter.stdout"
+
 - name: Render exporter manifests using registry images
   ansible.builtin.template:
     src: exporters.yaml.j2
@@ -182,5 +188,5 @@
 - name: Wait for exporters
   ansible.builtin.command:
     argv: "{{ distro_kubectl + ['-n', 'monitoring', 'rollout', 'status', 'deployment/' + item, '--timeout=300s'] }}"
-  loop: [nginx-exporter, mysql-exporter, blackbox-exporter]
+  loop: [nginx-exporter, blackbox-exporter]
   changed_when: false

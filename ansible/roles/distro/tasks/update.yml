@@ -15,7 +15,6 @@
         - {namespace: distro-space, name: mysql-secret}
         - {namespace: distro-space, name: mysql-init}
         - {namespace: distro-space, name: postgres-secret}
-        - {namespace: monitoring, name: mysql-exporter-credentials}
         - {namespace: monitoring, name: distro-grafana-admin}
       changed_when: false
 

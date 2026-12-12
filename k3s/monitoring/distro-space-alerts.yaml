@@ -18,17 +18,8 @@ spec:
       annotations:
         summary: Сайт недоступен
         description: 'Не удалось выполнить HTTP-проверку: {{ $labels.instance }}'
-    - alert: MySQLDown
-      expr: mysql_up{job="mysql"} == 0
-      for: 1m
-      labels:
-        severity: critical
-        notify: telegram
-      annotations:
-        summary: MySQL недоступен
-        description: 'Экспортёр MySQL не может подключиться: {{ $labels.instance }}'
     - alert: MonitoringTargetDown
-      expr: up{job=~"nginx|mysql|blackbox-exporter"} == 0
+      expr: up{job=~"nginx|blackbox-exporter"} == 0
       for: 2m
       labels:
         severity: critical

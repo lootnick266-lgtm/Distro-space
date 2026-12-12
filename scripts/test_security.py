@@ -13,7 +13,7 @@ class SecurityTests(unittest.TestCase):
         doc = {'kind': 'NetworkPolicy', 'metadata': {'namespace': 'distro-space'},
                'spec': {'ingress': [{'from': [
                    {'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'monitoring'}},
-                    'podSelector': {'matchLabels': {'app': 'mysql-exporter'}}}]}],
+                    'podSelector': {'matchLabels': {'app': 'blackbox-exporter'}}}]}],
                         'egress': [{'to': [
                    {'namespaceSelector': {'matchLabels': {'kubernetes.io/metadata.name': 'kube-system'}},
                     'podSelector': {'matchLabels': {'k8s-app': 'kube-dns'}}}]}]}}

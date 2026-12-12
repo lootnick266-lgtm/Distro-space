@@ -598,12 +598,10 @@ try {
             args.max_scrape_age
         )
 
-        # MySQL monitoring remains active during migration cleanup.
         # PostgreSQL application connectivity is checked separately
         # through PHP PDO.
 
         for metric in [
-            'mysql_up',
             'nginx_up',
             'probe_success'
         ]:
@@ -632,13 +630,6 @@ try {
                     'Site probes missing'
                 )
 
-                require(
-                    any(
-                        x['metric'].get('job') == 'mysql-tcp'
-                        for x in result
-                    ),
-                    'Legacy MySQL TCP probe missing'
-                )
 
         groups = cluster.prometheus(
             prom,
@@ -659,7 +650,6 @@ try {
 
         expected = {
             'SiteDown',
-            'MySQLDown',
             'MonitoringTargetDown',
             'ContainerDown',
             'ContainerRestarting'
@@ -689,8 +679,7 @@ try {
 
         print(
             f'  {len(data["activeTargets"])} fresh targets; '
-            'legacy MySQL/nginx/probes=1; '
-            'five application rules inactive',
+            'nginx/HTTP probes healthy; four application rules inactive',
             flush=True
         )
 

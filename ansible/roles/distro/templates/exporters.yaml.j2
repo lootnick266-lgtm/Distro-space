@@ -1,6 +1,7 @@
-{% set images = {'nginx-exporter': distro_nginx_exporter_image, 'mysql-exporter': distro_mysql_exporter_image, 'blackbox-exporter': distro_blackbox_image} %}
+
+{% set images = {'nginx-exporter': distro_nginx_exporter_image, 'blackbox-exporter': distro_blackbox_image} %}
 {% set blackbox_config_doc = lookup('file', distro_repo_root + '/k3s/monitoring/exporters/nginx-blackbox.yaml') | from_yaml_all | selectattr('kind', 'equalto', 'ConfigMap') | first %}
-{% for filename in ['mysql.yaml', 'nginx-blackbox.yaml'] %}
+{% for filename in ['nginx-blackbox.yaml'] %}
 {% for doc in lookup('file', distro_repo_root + '/k3s/monitoring/exporters/' + filename) | from_yaml_all %}
 {% if doc and doc.kind == 'Deployment' %}
 {% set container = doc.spec.template.spec.containers[0] | combine({'image': images[doc.metadata.name], 'imagePullPolicy': 'IfNotPresent'}) %}
