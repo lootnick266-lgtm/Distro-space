@@ -76,10 +76,10 @@ spec:
   - to:
     - podSelector:
         matchLabels:
-          app: db
+          app: postgres
     ports:
     - protocol: TCP
-      port: 3306
+      port: 5432
   - to:
     - podSelector:
         matchLabels:
@@ -98,6 +98,29 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: allow-postgres-from-php
+  namespace: distro-space
+  labels:
+    app.kubernetes.io/part-of: distro-space
+    security.distro-space/policy-set: application
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: php
+    ports:
+    - protocol: TCP
+      port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: allow-mysql
   namespace: distro-space
   labels:
@@ -112,9 +135,6 @@ spec:
   - Egress
   ingress:
   - from:
-    - podSelector:
-        matchLabels:
-          app: php
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: monitoring

@@ -32,6 +32,9 @@
     - name: Prepare namespaces and new credentials
       ansible.builtin.import_tasks: credentials.yml
 
+    - name: Prepare PostgreSQL application credentials
+      ansible.builtin.import_tasks: postgres-app-secret.yml
+
     - name: Deploy application from existing base
       ansible.builtin.import_tasks: application.yml
 
@@ -44,8 +47,8 @@
     - name: Reconcile automated MySQL backups
       ansible.builtin.import_tasks: mysql-backup.yml
 
-    - name: Prepare SymmetricDS migration infrastructure
-      ansible.builtin.import_tasks: symmetricds.yml
+    - name: Reconcile automated PostgreSQL backups
+      ansible.builtin.import_tasks: postgres-backup.yml
 
     - name: Verify runtime availability
       ansible.builtin.import_tasks: verify.yml

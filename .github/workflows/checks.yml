@@ -304,6 +304,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          POSTGRES_APP_PASSWORD: ${{ secrets.POSTGRES_APP_PASSWORD }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
         run: |
@@ -315,64 +316,126 @@ jobs:
           import shlex
           import subprocess
           import yaml
-          for name in ['VPS_HOST', 'DEPLOY_SSH_KEY', 'DEPLOY_KNOWN_HOSTS', 'GHCR_TOKEN', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ZONE_ID', 'REDIS_PASSWORD']:
+
+          for name in [
+              'VPS_HOST',
+              'DEPLOY_SSH_KEY',
+              'DEPLOY_KNOWN_HOSTS',
+              'GHCR_TOKEN',
+              'TELEGRAM_BOT_TOKEN',
+              'TELEGRAM_CHAT_ID',
+              'CLOUDFLARE_API_TOKEN',
+              'CLOUDFLARE_ZONE_ID',
+              'REDIS_PASSWORD',
+              'POSTGRES_APP_PASSWORD',
+          ]:
               if not os.environ.get(name, '').strip():
                   raise SystemExit('Missing GitHub variable or secret: ' + name)
+
           if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', os.environ['REDIS_PASSWORD']):
               raise SystemExit('REDIS_PASSWORD must be a 32-128 character URL-safe random secret.')
+
+          if not re.fullmatch(r'[A-Fa-f0-9]{64}', os.environ['POSTGRES_APP_PASSWORD']):
+              raise SystemExit('POSTGRES_APP_PASSWORD must be a 64-character hexadecimal secret.')
+
           if not re.fullmatch(r'[A-Fa-f0-9]{32}', os.environ['CLOUDFLARE_ZONE_ID'].strip()):
               raise SystemExit('CLOUDFLARE_ZONE_ID must be a 32-character Cloudflare Zone ID.')
+
           host = str(ipaddress.ip_address(os.environ['VPS_HOST'].strip()))
           if not ipaddress.ip_address(host).is_global:
               raise SystemExit('VPS_HOST must be the public VPS IP.')
+
           user = os.environ['VPS_USER']
           if not re.fullmatch(r'[a-z_][a-z0-9_-]*', user):
               raise SystemExit('Invalid VPS_USER')
+
           namespace = os.environ['REGISTRY_OWNER'].lower()
           site = os.environ.get('SITE_HOST', '').strip() or host
+
           try:
               ipaddress.ip_address(site)
               domain = False
           except ValueError:
               domain = True
+
           directory = Path(os.environ['RUNNER_TEMP']) / 'distro-deploy'
           directory.mkdir(mode=0o700)
+
           def save(name, value):
               path = directory / name
               path.write_text(value)
               path.chmod(0o600)
               return path
-          key = save('deploy.key', os.environ['DEPLOY_SSH_KEY'].replace('\r\n', '\n').rstrip() + '\n')
-          known = save('known_hosts', os.environ['DEPLOY_KNOWN_HOSTS'].replace('\r\n', '\n').strip() + '\n')
+
+          key = save(
+              'deploy.key',
+              os.environ['DEPLOY_SSH_KEY'].replace('\r\n', '\n').rstrip() + '\n'
+          )
+
+          known = save(
+              'known_hosts',
+              os.environ['DEPLOY_KNOWN_HOSTS'].replace('\r\n', '\n').strip() + '\n'
+          )
+
           result = subprocess.run(
-              ['ssh-keygen', '-F', host, '-f', str(known)], capture_output=True)
+              ['ssh-keygen', '-F', host, '-f', str(known)],
+              capture_output=True
+          )
+
           if result.returncode:
               raise SystemExit('DEPLOY_KNOWN_HOSTS has no trusted key for VPS_HOST.')
+
           ssh_args = ' '.join([
-              '-o BatchMode=yes', '-o PasswordAuthentication=no',
-              '-o KbdInteractiveAuthentication=no', '-o StrictHostKeyChecking=yes',
-              '-o IdentitiesOnly=yes', '-o ForwardAgent=no',
-              '-o UserKnownHostsFile=' + shlex.quote(str(known))])
+              '-o BatchMode=yes',
+              '-o PasswordAuthentication=no',
+              '-o KbdInteractiveAuthentication=no',
+              '-o StrictHostKeyChecking=yes',
+              '-o IdentitiesOnly=yes',
+              '-o ForwardAgent=no',
+              '-o UserKnownHostsFile=' + shlex.quote(str(known))
+          ])
+
           variables = dict(
-              ansible_host=host, ansible_user=user,
+              ansible_host=host,
+              ansible_user=user,
               ansible_python_interpreter='/usr/bin/python3',
-              ansible_ssh_private_key_file=str(key), ansible_ssh_common_args=ssh_args,
-              distro_site_host=site, distro_ingress_host_enabled=domain,
-              distro_registry_auth_enabled=True, distro_build_images=True,
+              ansible_ssh_private_key_file=str(key),
+              ansible_ssh_common_args=ssh_args,
+              distro_site_host=site,
+              distro_ingress_host_enabled=domain,
+              distro_registry_auth_enabled=True,
+              distro_build_images=True,
               distro_image_namespace=namespace,
               distro_telegram_enabled=True,
               distro_db_snapshot='',
-              distro_cloudflare_zone_id=os.environ['CLOUDFLARE_ZONE_ID'].strip())
-          inventory = {'all': {'children': {'distro': {'hosts': {'vps': variables}}}}}
+              distro_cloudflare_zone_id=os.environ['CLOUDFLARE_ZONE_ID'].strip()
+          )
+
+          inventory = {
+              'all': {
+                  'children': {
+                      'distro': {
+                          'hosts': {
+                              'vps': variables
+                          }
+                      }
+                  }
+              }
+          }
+
           save('inventory.yml', yaml.safe_dump(inventory))
+
           save('deployment-secrets.yml', yaml.safe_dump(dict(
               distro_registry_username=namespace,
               distro_registry_token=os.environ['GHCR_TOKEN'],
               distro_telegram_bot_token=os.environ['TELEGRAM_BOT_TOKEN'],
               distro_telegram_chat_id=os.environ['TELEGRAM_CHAT_ID'],
               distro_cloudflare_api_token=os.environ['CLOUDFLARE_API_TOKEN'].strip(),
-              distro_redis_password=os.environ['REDIS_PASSWORD'])))
-          print('Temporary SSH and deployment inputs prepared; database credentials stay on the VPS.')
+              distro_redis_password=os.environ['REDIS_PASSWORD'],
+              distro_postgres_app_password=os.environ['POSTGRES_APP_PASSWORD']
+          )))
+
+          print('Temporary SSH and deployment inputs prepared.')
           PY
 
       - name: Verify SSH key authentication
@@ -384,7 +447,9 @@ jobs:
         if: steps.release.outputs.deploy == 'true'
         working-directory: ansible
         run: |
-          ansible-playbook deploy.yml             -i "$RUNNER_TEMP/distro-deploy/inventory.yml"             -e "@$RUNNER_TEMP/distro-deploy/deployment-secrets.yml"
+          ansible-playbook deploy.yml \
+            -i "$RUNNER_TEMP/distro-deploy/inventory.yml" \
+            -e "@$RUNNER_TEMP/distro-deploy/deployment-secrets.yml"
 
       - name: Remove temporary deployment credentials
         if: always()

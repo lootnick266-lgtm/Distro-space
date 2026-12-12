@@ -14,6 +14,7 @@
       loop:
         - {namespace: distro-space, name: mysql-secret}
         - {namespace: distro-space, name: mysql-init}
+        - {namespace: distro-space, name: postgres-secret}
         - {namespace: monitoring, name: mysql-exporter-credentials}
         - {namespace: monitoring, name: distro-grafana-admin}
       changed_when: false
@@ -49,6 +50,9 @@
       no_log: true
       diff: false
 
+    - name: Prepare PostgreSQL application credentials
+      ansible.builtin.import_tasks: postgres-app-secret.yml
+
     - name: Update only Alertmanager routing, leaving Grafana and exporter passwords intact
       ansible.builtin.command:
         argv: "{{ distro_kubectl + ['apply', '-f', '-'] }}"
@@ -73,8 +77,8 @@
     - name: Reconcile automated MySQL backups
       ansible.builtin.import_tasks: mysql-backup.yml
 
-    - name: Prepare SymmetricDS migration infrastructure
-      ansible.builtin.import_tasks: symmetricds.yml
+    - name: Reconcile automated PostgreSQL backups
+      ansible.builtin.import_tasks: postgres-backup.yml
 
     - name: Verify the deployed release
       ansible.builtin.import_tasks: verify.yml

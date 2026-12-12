@@ -68,16 +68,18 @@ class HealthTests(unittest.TestCase):
             }
         }
 
-    def test_intentionally_stopped_postgres_passes(self):
+    def test_stopped_postgres_fails(self):
         resource = self.postgres_workload()
-        health.workloads_ready([resource])
+        with self.assertRaises(health.HealthError):
+            health.workloads_ready([resource])
 
-    def test_stopped_postgres_with_omitted_zero_counters_passes(self):
+    def test_stopped_postgres_with_omitted_zero_counters_fails(self):
         resource = self.postgres_workload()
         resource['status'] = {
             'observedGeneration': 2
         }
-        health.workloads_ready([resource])
+        with self.assertRaises(health.HealthError):
+            health.workloads_ready([resource])
 
     def test_postgres_still_stopping_fails(self):
         for field in [

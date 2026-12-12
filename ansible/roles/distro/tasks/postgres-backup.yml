@@ -1,0 +1,106 @@
+---
+- name: Validate PostgreSQL backup configuration
+  ansible.builtin.assert:
+    that:
+      - distro_mysql_backup_enabled is boolean
+      - distro_mysql_backup_root == '/root/backups/distro-space'
+      - distro_mysql_backup_retention_days | int >= 7
+      - distro_mysql_backup_retention_days | int <= 365
+      - distro_mysql_backup_schedule | length > 0
+    fail_msg: "Invalid PostgreSQL backup configuration."
+
+- name: Configure automated PostgreSQL backups
+  when: distro_mysql_backup_enabled | bool
+  block:
+    - name: Install PostgreSQL backup runtime dependencies
+      ansible.builtin.apt:
+        name:
+          - bash
+          - coreutils
+          - findutils
+          - util-linux
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create private PostgreSQL backup directory
+      ansible.builtin.file:
+        path: "{{ distro_mysql_backup_root }}/postgres"
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Ensure private host scripts directory exists
+      ansible.builtin.file:
+        path: "{{ distro_remote_root }}/scripts"
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Validate PostgreSQL backup calendar expression
+      ansible.builtin.command:
+        argv:
+          - systemd-analyze
+          - calendar
+          - "{{ distro_mysql_backup_schedule }}"
+      changed_when: false
+
+    - name: Install PostgreSQL backup script
+      ansible.builtin.template:
+        src: postgres-backup.sh.j2
+        dest: "{{ distro_remote_root }}/scripts/postgres-backup.sh"
+        owner: root
+        group: root
+        mode: '0700'
+        validate: '/bin/bash -n %s'
+
+    - name: Install PostgreSQL backup systemd service
+      ansible.builtin.template:
+        src: distro-postgres-backup.service.j2
+        dest: /etc/systemd/system/distro-postgres-backup.service
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Install PostgreSQL backup systemd timer
+      ansible.builtin.template:
+        src: distro-postgres-backup.timer.j2
+        dest: /etc/systemd/system/distro-postgres-backup.timer
+        owner: root
+        group: root
+        mode: '0644'
+      register: distro_postgres_backup_timer
+
+    - name: Validate PostgreSQL backup systemd units
+      ansible.builtin.command:
+        argv:
+          - systemd-analyze
+          - verify
+          - /etc/systemd/system/distro-postgres-backup.service
+          - /etc/systemd/system/distro-postgres-backup.timer
+      changed_when: false
+
+    - name: Enable automated PostgreSQL backup timer
+      ansible.builtin.systemd_service:
+        name: distro-postgres-backup.timer
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if distro_postgres_backup_timer.changed else 'started' }}"
+
+- name: Inspect installed PostgreSQL backup timer
+  ansible.builtin.stat:
+    path: /etc/systemd/system/distro-postgres-backup.timer
+  register: distro_postgres_backup_timer_file
+  when: not distro_mysql_backup_enabled | bool
+
+- name: Disable automated PostgreSQL backups when requested
+  ansible.builtin.systemd_service:
+    name: distro-postgres-backup.timer
+    daemon_reload: true
+    enabled: false
+    state: stopped
+  when:
+    - not distro_mysql_backup_enabled | bool
+    - distro_postgres_backup_timer_file.stat.exists | default(false)
