@@ -1,1 +1,3 @@
 FROM docker.io/jumpmind/symmetricds:3.18.5
+
+USER 1000:1000
