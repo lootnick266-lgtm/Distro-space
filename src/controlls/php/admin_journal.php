@@ -37,65 +37,92 @@ function journalPage(array $rows, string $cursorColumn, string $key): array {
 }
 
 function journalLogins(Database $db, int $before): array {
+    $cutoff = $db->getDriver() === 'pgsql'
+        ? "CURRENT_TIMESTAMP - INTERVAL '30 days'"
+        : "DATE_SUB(NOW(), INTERVAL 30 DAY)";
+
     $sql = "SELECT l.id, l.user_id, u.name AS user_name, l.created_at
             FROM logs l LEFT JOIN users u ON u.id = l.user_id
-            WHERE l.action = 'login' AND l.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)";
+            WHERE l.action = 'login' AND l.created_at >= {$cutoff}";
+
     if ($before > 0) $sql .= ' AND l.id < ?';
     $sql .= ' ORDER BY l.id DESC LIMIT 26';
+
     $stmt = $db->prepare($sql);
-    if ($before > 0) $stmt->bind_param('i', $before);
+    if ($before > 0) $stmt->bindValue(1, $before, PDO::PARAM_INT);
     $stmt->execute();
-    return journalPage($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'id', 'logins');
+
+    return journalPage($stmt->fetchAll(PDO::FETCH_ASSOC), 'id', 'logins');
 }
 
 function journalChats(Database $db, int $before): array {
+    $cutoff = $db->getDriver() === 'pgsql'
+        ? "CURRENT_TIMESTAMP - INTERVAL '30 days'"
+        : "DATE_SUB(NOW(), INTERVAL 30 DAY)";
+
     // Apply the cursor after grouping, so older messages do not repeat a chat.
     $sql = "SELECT m.id AS last_id, m.user_id, u.name AS user_name,
                    m.message AS last_message, m.created_at AS last_activity
             FROM (SELECT user_id, MAX(id) AS last_id FROM chat_messages
-                  WHERE created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+                  WHERE created_at >= {$cutoff}
                   GROUP BY user_id) latest
             JOIN chat_messages m ON m.id = latest.last_id
             JOIN users u ON u.id = m.user_id";
+
     if ($before > 0) $sql .= ' WHERE latest.last_id < ?';
     $sql .= ' ORDER BY latest.last_id DESC LIMIT 26';
+
     $stmt = $db->prepare($sql);
-    if ($before > 0) $stmt->bind_param('i', $before);
+    if ($before > 0) $stmt->bindValue(1, $before, PDO::PARAM_INT);
     $stmt->execute();
-    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
     foreach ($rows as &$row) {
         $row['last_message'] = htmlspecialchars_decode($row['last_message'], ENT_QUOTES);
     }
+
     unset($row);
+
     return journalPage($rows, 'last_id', 'chats');
 }
 
 function journalChat(Database $db, int $userId, int $before): ?array {
     $stmt = $db->prepare('SELECT id, name FROM users WHERE id = ? LIMIT 1');
-    $stmt->bind_param('i', $userId);
+    $stmt->bindValue(1, $userId, PDO::PARAM_INT);
     $stmt->execute();
-    $user = $stmt->get_result()->fetch_assoc();
+
+    $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
     if (!$user) return null;
+
     // Reuse the existing history query, including its 30-day age filter.
     return ['user' => ['id' => (int)$user['id'], 'name' => $user['name']]]
         + (new ChatBot())->getHistoryPage($userId, $before);
 }
 
 $mode = $_GET['mode'] ?? '';
+
 if (!is_string($mode) || !in_array($mode, ['logins', 'chats', 'messages'], true)) {
     journalReply(400, ['error' => 'Неизвестный раздел журнала']);
 }
+
 $before = journalInteger('before');
 $userId = $mode === 'messages' ? journalInteger('user_id', true) : 0;
+
 updateSessionActivity();
 persistSession();
 
 try {
     $db = Database::getInstance();
+
     if ($mode === 'logins') journalReply(200, journalLogins($db, $before));
     if ($mode === 'chats') journalReply(200, journalChats($db, $before));
+
     $chat = journalChat($db, $userId, $before);
+
     if ($chat === null) journalReply(404, ['error' => 'Пользователь не найден']);
+
     journalReply(200, $chat);
 } catch (Throwable $error) {
     error_log('Admin journal query failed');

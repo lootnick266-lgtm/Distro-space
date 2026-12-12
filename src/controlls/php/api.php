@@ -110,14 +110,6 @@ if ($path === 'admin_database') {
         ]
     ];
 
-    function adminDatabaseBind(mysqli_stmt $stmt, array &$values): void {
-        if (!$values) return;
-        $types = str_repeat('s', count($values));
-        $args = [$types];
-        foreach ($values as $index => $value) $args[] = &$values[$index];
-        call_user_func_array([$stmt, 'bind_param'], $args);
-    }
-
     function adminDatabaseQueryString(string $key, int $maxLength): string {
         $value = $_GET[$key] ?? '';
         if (!is_string($value) || strlen($value) > $maxLength) adminDatabaseReply(400, ['error' => 'Invalid query parameter']);
@@ -141,19 +133,20 @@ if ($path === 'admin_database') {
     if (!isset($tables[$tableName])) adminDatabaseReply(400, ['error' => 'Unknown table']);
     $table = $tables[$tableName];
     $db = Database::getInstance()->getConnection();
+    $searchOperator = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql' ? 'ILIKE' : 'LIKE';
 
     if ($mode === 'record') {
         $idValue = adminDatabaseQueryString('id', 12);
         if ($idValue === '' || !ctype_digit($idValue) || (int)$idValue < 1) adminDatabaseReply(400, ['error' => 'Invalid record id']);
         $columns = $table['detail'];
-        $quotedColumns = '`' . implode('`, `', $columns) . '`';
+        $quotedColumns = implode(', ', $columns);
         try {
-            $stmt = $db->prepare('SELECT ' . $quotedColumns . ' FROM `' . $tableName . '` WHERE `id` = ? LIMIT 1');
-            $stmt->bind_param('i', $idValue);
+            $stmt = $db->prepare('SELECT ' . $quotedColumns . ' FROM ' . $tableName . ' WHERE id = ? LIMIT 1');
+            $stmt->bindValue(1, (int)$idValue, PDO::PARAM_INT);
             $stmt->execute();
-            $record = $stmt->get_result()->fetch_assoc();
+            $record = $stmt->fetch(PDO::FETCH_ASSOC);
         } catch (Throwable $error) {
-            error_log('Admin database record query failed: ' . $error->getMessage());
+            error_log('Admin database record query failed: ');
             adminDatabaseReply(500, ['error' => 'Database query failed']);
         }
         if (!$record) adminDatabaseReply(404, ['error' => 'Record not found']);
@@ -188,7 +181,7 @@ if ($path === 'admin_database') {
         $searchValue = '%' . strtr($query, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
         $searchParts = [];
         foreach ($table['search'] as $column) {
-            $searchParts[] = '`' . $column . '` LIKE ? ESCAPE \'!\'';
+            $searchParts[] = $column . ' ' . $searchOperator . " ? ESCAPE '!'";
             $params[] = $searchValue;
         }
         $where[] = '(' . implode(' OR ', $searchParts) . ')';
@@ -200,26 +193,24 @@ if ($path === 'admin_database') {
         $filter = $table['filters'][$filterColumn];
         if (isset($filter['values']) && !in_array($filterValue, $filter['values'], true)) adminDatabaseReply(400, ['error' => 'Invalid filter value']);
         if (!empty($filter['integer']) && !ctype_digit($filterValue)) adminDatabaseReply(400, ['error' => 'Invalid filter value']);
-        $where[] = '`' . $filterColumn . '` = ?';
+        $where[] = $filterColumn . ' = ?';
         $params[] = $filterValue;
     }
     $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 
     try {
-        $countStmt = $db->prepare('SELECT COUNT(*) AS `total` FROM `' . $tableName . '`' . $whereSql);
-        adminDatabaseBind($countStmt, $params);
-        $countStmt->execute();
-        $total = (int)$countStmt->get_result()->fetch_assoc()['total'];
+        $countStmt = $db->prepare('SELECT COUNT(*) AS total FROM ' . $tableName . $whereSql);
+        $countStmt->execute($params);
+        $total = (int)$countStmt->fetchColumn();
 
         $columns = $table['list'];
-        $quotedColumns = '`' . implode('`, `', $columns) . '`';
-        $rowsStmt = $db->prepare('SELECT ' . $quotedColumns . ' FROM `' . $tableName . '`' . $whereSql . ' ORDER BY `' . $sort . '` ' . $direction . ' LIMIT ' . $limit . ' OFFSET ' . $offset);
-        adminDatabaseBind($rowsStmt, $params);
-        $rowsStmt->execute();
-        $rows = $rowsStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $quotedColumns = implode(', ', $columns);
+        $rowsStmt = $db->prepare('SELECT ' . $quotedColumns . ' FROM ' . $tableName . $whereSql . ' ORDER BY ' . $sort . ' ' . $direction . ' LIMIT ' . $limit . ' OFFSET ' . $offset);
+        $rowsStmt->execute($params);
+        $rows = $rowsStmt->fetchAll(PDO::FETCH_ASSOC);
         adminDatabaseReply(200, ['columns' => $columns, 'rows' => $rows, 'page' => $page, 'limit' => $limit, 'total' => $total]);
     } catch (Throwable $error) {
-        error_log('Admin database browser query failed: ' . $error->getMessage());
+        error_log('Admin database browser query failed: ');
         adminDatabaseReply(500, ['error' => 'Database query failed']);
     }
 

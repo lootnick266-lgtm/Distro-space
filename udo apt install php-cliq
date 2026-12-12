@@ -1,0 +1,32 @@
+[35mDocker/Dockerfile.php[m[36m:[m[32m5[m[36m:[m && docker-php-ext-install -j2 [1;31mmysqli[m pdo_mysql pdo_pgsql mbstring \
+[35mansible/roles/distro/files/Dockerfile.php[m[36m:[m[32m3[m[36m:[m && docker-php-ext-install -j2 [1;31mmysqli[m pdo_mysql pdo_pgsql mbstring
+[35mscripts/test-chat-history.php[m[36m:[m[32m14[m[36m:[m    public function fetchAll($mode = PDO::[1;31mFETCH_ASSOC[m) {
+[35msrc/controlls/php/admin_journal.php[m[36m:[m[32m55[m[36m:[m    return journalPage($stmt->fetchAll(PDO::[1;31mFETCH_ASSOC[m), 'id', 'logins');
+[35msrc/controlls/php/admin_journal.php[m[36m:[m[32m79[m[36m:[m    $rows = $stmt->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/admin_journal.php[m[36m:[m[32m95[m[36m:[m    $user = $stmt->fetch(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/api.php[m[36m:[m[32m147[m[36m:[m            $record = $stmt->fetch(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/api.php[m[36m:[m[32m210[m[36m:[m        $rows = $rowsStmt->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/backup_db.php[m[36m:[m[32m43[m[36m:[m    [1;31mmysqli[m_report([1;31mMYSQLI[m_REPORT_ERROR | [1;31mMYSQLI[m_REPORT_STRICT);
+[35msrc/controlls/php/backup_db.php[m[36m:[m[32m44[m[36m:[m    $db = new [1;31mmysqli[m(DB_HOST, DB_USER, DB_PASS, DB_NAME);
+[35msrc/controlls/php/backup_db.php[m[36m:[m[32m53[m[36m:[m    while ($row = $result->[1;31mfetch_row[m()) {
+[35msrc/controlls/php/backup_db.php[m[36m:[m[32m61[m[36m:[m        $create = $db->query('SHOW CREATE TABLE ' . $name)->[1;31mfetch_row[m()[1];
+[35msrc/controlls/php/backup_db.php[m[36m:[m[32m65[m[36m:[m        while ($column = $result->[1;31mfetch_assoc[m()) {
+[35msrc/controlls/php/backup_db.php[m[36m:[m[32m70[m[36m:[m        $result = $db->query('SELECT ' . $fields . ' FROM ' . $name, [1;31mMYSQLI[m_USE_RESULT);
+[35msrc/controlls/php/backup_db.php[m[36m:[m[32m71[m[36m:[m        while ($row = $result->[1;31mfetch_row[m()) {
+[35msrc/controlls/php/classes/ChatBot.php[m[36m:[m[32m92[m[36m:[m        $rows = $stmt->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/ChatBot.php[m[36m:[m[32m129[m[36m:[m        return $stmt->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/ChatBot.php[m[36m:[m[32m150[m[36m:[m        return $stmt->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/Database.php[m[36m:[m[32m48[m[36m:[m                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::[1;31mFETCH_ASSOC[m,
+[35msrc/controlls/php/classes/Database.php[m[36m:[m[32m88[m[36m:[m    public function [1;31mgetLastInsertId[m(): string|false
+[35msrc/controlls/php/classes/KnowledgeBase.php[m[36m:[m[32m10[m[36m:[m        return $result->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/Logger.php[m[36m:[m[32m21[m[36m:[m        return $stmt->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/Logger.php[m[36m:[m[32m31[m[36m:[m        return $result->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/SupportRequest.php[m[36m:[m[32m46[m[36m:[m        return $stmt->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/SupportRequest.php[m[36m:[m[32m98[m[36m:[m        return $result->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/SupportRequest.php[m[36m:[m[32m119[m[36m:[m        return $stmt->fetchAll(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/User.php[m[36m:[m[32m98[m[36m:[m        $user = $stmt->fetch(PDO::[1;31mFETCH_ASSOC[m);
+[35msrc/controlls/php/classes/User.php[m[36m:[m[32m203[m[36m:[m        return $stmt->fetch(PDO::[1;31mFETCH_ASSOC[m) ?: null;
+[35msrc/controlls/php/test.php[m[36m:[m[32m36[m[36m:[m        $lastId = $db->getConnection()->[1;31minsert_id[m;
+[35msrc/import/import_csv.php[m[36m:[m[32m41[m[36m:[m                $stmt->[1;31mbind_param[m('s', $row['Пользователь']);
+[35msrc/import/import_csv.php[m[36m:[m[32m43[m[36m:[m                $result = $stmt->[1;31mget_result[m();
+[35msrc/import/import_csv.php[m[36m:[m[32m44[m[36m:[m                $userRow = $result->[1;31mfetch_assoc[m();

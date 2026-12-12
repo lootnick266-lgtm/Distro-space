@@ -1,42 +1,92 @@
 <?php
-//   1. Класс Database с паттерном Singleton
 
-class Database {
-    private static $instance = null;
-    private $connection;
-    
-    private function __construct() {
-        $this->connection = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
-        
-        if ($this->connection->connect_error) {
-            die('Ошибка подключения к БД: ' . $this->connection->connect_error);
+class Database
+{
+    private static ?Database $instance = null;
+    private PDO $connection;
+
+    private function __construct()
+    {
+        $driver = getenv('DB_DRIVER') ?: 'mysql';
+
+        switch ($driver) {
+            case 'mysql':
+                $port = getenv('DB_PORT') ?: '3306';
+
+                $dsn = sprintf(
+                    'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
+                    DB_HOST,
+                    $port,
+                    DB_NAME
+                );
+                break;
+
+            case 'pgsql':
+                $port = getenv('DB_PORT') ?: '5432';
+
+                $dsn = sprintf(
+                    'pgsql:host=%s;port=%s;dbname=%s',
+                    DB_HOST,
+                    $port,
+                    DB_NAME
+                );
+                break;
+
+            default:
+                throw new RuntimeException(
+                    'Unsupported database driver'
+                );
         }
-        
-        $this->connection->set_charset('utf8');
+
+        try {
+            $this->connection = new PDO(
+                $dsn,
+                DB_USER,
+                DB_PASS,
+                [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                    PDO::ATTR_EMULATE_PREPARES => false,
+                    PDO::ATTR_STRINGIFY_FETCHES => false,
+                ]
+            );
+        } catch (PDOException $exception) {
+            error_log('Database connection failed');
+
+            throw new RuntimeException(
+                'Database connection unavailable'
+            );
+        }
     }
-    
-    public static function getInstance() {
+
+    public static function getInstance(): Database
+    {
         if (self::$instance === null) {
-            self::$instance = new Database();
+            self::$instance = new self();
         }
+
         return self::$instance;
     }
-    
-    public function getConnection() {
+
+    public function getConnection(): PDO
+    {
         return $this->connection;
     }
-    
-    //   2. Подготовленный запрос для защиты от SQL-инъекций
-    public function prepare($sql) {
+
+    public function prepare(string $sql): PDOStatement
+    {
         return $this->connection->prepare($sql);
     }
-    
-    public function escapeString($string) {
-        return $this->connection->real_escape_string($string);
+
+    public function getDriver(): string
+    {
+        return $this->connection->getAttribute(
+            PDO::ATTR_DRIVER_NAME
+        );
     }
-    
-    public function getLastInsertId() {
-        return $this->connection->insert_id;
+
+    public function getLastInsertId(): string|false
+    {
+        return $this->connection->lastInsertId();
     }
 }
-?>
