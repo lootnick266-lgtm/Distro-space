@@ -82,7 +82,7 @@ class DockerFixture:
 
 class PostgresCheckTests(unittest.TestCase):
     def exercise(self, failure=None):
-        probe = pg.PostgresProbe(pg.DEFAULT_IMAGE)
+        probe = pg.PostgresProbe(pg.DEFAULT_IMAGE, required=True)
         fake = DockerFixture(probe, failure)
         with patch.object(pg.subprocess, 'run', side_effect=fake.run), redirect_stdout(io.StringIO()):
             if failure:
