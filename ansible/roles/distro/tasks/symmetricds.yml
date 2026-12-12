@@ -1,0 +1,185 @@
+---
+- name: Validate SymmetricDS deployment settings
+  ansible.builtin.assert:
+    that:
+      - distro_symmetricds_enabled is boolean
+      - distro_symmetricds_sync_enabled is boolean
+      - not distro_symmetricds_sync_enabled
+      - distro_symmetricds_storage_class == 'local-path-symmetricds'
+    fail_msg: >-
+      SymmetricDS synchronization cannot be activated yet.
+      Only isolated infrastructure preparation is supported.
+
+- name: Prepare isolated SymmetricDS infrastructure
+  when:
+    - distro_symmetricds_enabled
+    - not ansible_check_mode
+  block:
+
+    - name: Verify application namespace exists
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            ['get', 'namespace', 'distro-space', '-o', 'name']
+          }}
+      changed_when: false
+
+    - name: Inspect existing SymmetricDS StatefulSet
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            [
+              '-n',
+              'distro-space',
+              'get',
+              'statefulset',
+              'symmetricds',
+              '--ignore-not-found',
+              '-o',
+              'json'
+            ]
+          }}
+      register: distro_symmetricds_existing
+      changed_when: false
+
+    - name: Refuse to overwrite an active SymmetricDS instance
+      ansible.builtin.assert:
+        that:
+          - >-
+            (distro_symmetricds_existing.stdout | from_json)
+            .spec.replicas | int == 0
+          - >-
+            (distro_symmetricds_existing.stdout | from_json)
+            .status.replicas | default(0) | int == 0
+        fail_msg: >-
+          An active SymmetricDS instance already exists.
+          Automatic infrastructure preparation will not stop it.
+      when: distro_symmetricds_existing.stdout | trim | length > 0
+
+    - name: Create SymmetricDS manifest directory
+      ansible.builtin.file:
+        path: "{{ distro_symmetricds_remote_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Copy explicitly listed SymmetricDS manifests
+      ansible.builtin.copy:
+        src: "{{ distro_repo_root }}/k3s/symmetricds/{{ item }}"
+        dest: "{{ distro_symmetricds_remote_root }}/{{ item }}"
+        owner: root
+        group: root
+        mode: '0600'
+      loop:
+        - kustomization.yaml
+        - storageclass.yaml
+        - service.yaml
+        - statefulset.yaml
+        - networkpolicy.yaml
+
+    - name: Validate SymmetricDS manifests against Kubernetes
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            [
+              'apply',
+              '--dry-run=server',
+              '-k',
+              distro_symmetricds_remote_root
+            ]
+          }}
+      changed_when: false
+
+    - name: Apply isolated SymmetricDS infrastructure
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            [
+              'apply',
+              '-k',
+              distro_symmetricds_remote_root
+            ]
+          }}
+      register: distro_symmetricds_apply
+      changed_when: >-
+        'created' in distro_symmetricds_apply.stdout
+        or
+        'configured' in distro_symmetricds_apply.stdout
+
+    - name: Read SymmetricDS StorageClass
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            [
+              'get',
+              'storageclass',
+              distro_symmetricds_storage_class,
+              '-o',
+              'json'
+            ]
+          }}
+      register: distro_symmetricds_storage
+      changed_when: false
+
+    - name: Verify SymmetricDS storage retention
+      ansible.builtin.assert:
+        that:
+          - >-
+            (distro_symmetricds_storage.stdout | from_json)
+            .provisioner == 'rancher.io/local-path'
+          - >-
+            (distro_symmetricds_storage.stdout | from_json)
+            .reclaimPolicy == 'Retain'
+          - >-
+            (distro_symmetricds_storage.stdout | from_json)
+            .volumeBindingMode == 'WaitForFirstConsumer'
+
+    - name: Read deployed SymmetricDS StatefulSet
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            [
+              '-n',
+              'distro-space',
+              'get',
+              'statefulset',
+              'symmetricds',
+              '-o',
+              'json'
+            ]
+          }}
+      register: distro_symmetricds_statefulset
+      changed_when: false
+
+    - name: Verify SymmetricDS remains stopped
+      ansible.builtin.assert:
+        that:
+          - >-
+            (distro_symmetricds_statefulset.stdout | from_json)
+            .spec.replicas | int == 0
+          - >-
+            (distro_symmetricds_statefulset.stdout | from_json)
+            .status.replicas | default(0) | int == 0
+          - >-
+            (distro_symmetricds_statefulset.stdout | from_json)
+            .spec.persistentVolumeClaimRetentionPolicy.whenDeleted
+            == 'Retain'
+          - >-
+            (distro_symmetricds_statefulset.stdout | from_json)
+            .spec.persistentVolumeClaimRetentionPolicy.whenScaled
+            == 'Retain'
+
+    - name: Report SymmetricDS infrastructure preparation
+      ansible.builtin.debug:
+        msg:
+          - "SYMMETRICDS_INFRASTRUCTURE=OK"
+          - "SYMMETRICDS_STORAGE=OK"
+          - "SYMMETRICDS_REPLICAS=0"
+          - "SYMMETRICDS_SYNC=DISABLED"

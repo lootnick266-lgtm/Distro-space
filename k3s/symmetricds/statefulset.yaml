@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: StatefulSet
+
+metadata:
+  name: symmetricds
+
+spec:
+  serviceName: symmetricds
+  replicas: 0
+
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+
+  selector:
+    matchLabels:
+      app: symmetricds
+
+  template:
+    metadata:
+      labels:
+        app: symmetricds
+
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: symmetricds
+
+          image: docker.io/jumpmind/symmetricds:3.18.5
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - name: http
+              containerPort: 31415
+              protocol: TCP
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+
+            capabilities:
+              drop:
+                - ALL
+
+          volumeMounts:
+            - name: symmetricds-data
+              mountPath: /var/lib/symmetricds
+
+            - name: symmetricds-tmp
+              mountPath: /tmp
+
+      volumes:
+        - name: symmetricds-tmp
+          emptyDir:
+            sizeLimit: 64Mi
+
+  volumeClaimTemplates:
+    - metadata:
+        name: symmetricds-data
+
+      spec:
+        accessModes:
+          - ReadWriteOnce
+
+        storageClassName: local-path-symmetricds
+
+        resources:
+          requests:
+            storage: 2Gi

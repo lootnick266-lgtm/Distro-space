@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+
+metadata:
+  name: symmetricds-isolate
+
+spec:
+  podSelector:
+    matchLabels:
+      app: symmetricds
+
+  policyTypes:
+    - Ingress
+    - Egress
+
+  ingress: []
+  egress: []

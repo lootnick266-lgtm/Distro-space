@@ -74,14 +74,14 @@ def workloads_ready(items):
         else:
             desired = spec.get('replicas', 1)
 
-            intentionally_stopped_postgres = (
+            intentionally_stopped_migration = (
                 resource['kind'] == 'StatefulSet'
-                and name == 'postgres'
+                and name in {'postgres', 'symmetricds'}
                 and metadata.get('namespace') == 'distro-space'
                 and desired == 0
             )
 
-            if intentionally_stopped_postgres:
+            if intentionally_stopped_migration:
                 require(
                     all(
                         status.get(field, 0) == 0
@@ -93,7 +93,7 @@ def workloads_ready(items):
                             'availableReplicas',
                         ]
                     ),
-                    f'{name}: migration PostgreSQL is not fully stopped'
+                    f'{name}: migration workload is not fully stopped'
                 )
                 continue
 

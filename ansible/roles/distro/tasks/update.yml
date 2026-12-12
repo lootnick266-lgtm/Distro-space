@@ -73,5 +73,8 @@
     - name: Reconcile automated MySQL backups
       ansible.builtin.import_tasks: mysql-backup.yml
 
+    - name: Prepare SymmetricDS migration infrastructure
+      ansible.builtin.import_tasks: symmetricds.yml
+
     - name: Verify the deployed release
       ansible.builtin.import_tasks: verify.yml

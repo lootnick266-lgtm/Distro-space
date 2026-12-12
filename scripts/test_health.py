@@ -141,6 +141,85 @@ class HealthTests(unittest.TestCase):
         with self.assertRaises(health.HealthError):
             health.workloads_ready([resource])
 
+    @staticmethod
+    def symmetricds_workload():
+        resource = HealthTests.postgres_workload()
+        resource['metadata']['name'] = 'symmetricds'
+        return resource
+
+    def test_intentionally_stopped_symmetricds_passes(self):
+        resource = self.symmetricds_workload()
+        health.workloads_ready([resource])
+
+    def test_stopped_symmetricds_with_omitted_zero_counters_passes(self):
+        resource = self.symmetricds_workload()
+        resource['status'] = {
+            'observedGeneration': 2
+        }
+        health.workloads_ready([resource])
+
+    def test_symmetricds_still_stopping_fails(self):
+        for field in [
+            'replicas',
+            'readyReplicas',
+            'currentReplicas',
+            'updatedReplicas',
+            'availableReplicas',
+        ]:
+            resource = self.symmetricds_workload()
+            resource['status'][field] = 1
+
+            with self.subTest(field=field), self.assertRaises(health.HealthError):
+                health.workloads_ready([resource])
+
+    def test_stopped_symmetricds_with_unobserved_generation_fails(self):
+        resource = self.symmetricds_workload()
+        resource['status']['observedGeneration'] = 1
+
+        with self.assertRaises(health.HealthError):
+            health.workloads_ready([resource])
+
+    def test_running_symmetricds_must_be_ready_and_updated(self):
+        resource = self.symmetricds_workload()
+        resource['spec']['replicas'] = 1
+        resource['status']['replicas'] = 1
+
+        with self.assertRaises(health.HealthError):
+            health.workloads_ready([resource])
+
+        resource['status']['readyReplicas'] = 1
+
+        with self.assertRaises(health.HealthError):
+            health.workloads_ready([resource])
+
+        resource['status']['currentReplicas'] = 1
+        resource['status']['updatedReplicas'] = 1
+        resource['status']['availableReplicas'] = 1
+
+        health.workloads_ready([resource])
+
+    def test_stopped_symmetricds_in_other_namespace_fails(self):
+        for namespace in ['monitoring', 'kube-system', 'default']:
+            resource = self.symmetricds_workload()
+            resource['metadata']['namespace'] = namespace
+
+            with self.subTest(namespace=namespace), self.assertRaises(health.HealthError):
+                health.workloads_ready([resource])
+
+    def test_stopped_symmetricds_without_namespace_fails(self):
+        resource = self.symmetricds_workload()
+        del resource['metadata']['namespace']
+
+        with self.assertRaises(health.HealthError):
+            health.workloads_ready([resource])
+
+    def test_stopped_symmetricds_deployment_fails(self):
+        resource = self.symmetricds_workload()
+        resource['kind'] = 'Deployment'
+
+        with self.assertRaises(health.HealthError):
+            health.workloads_ready([resource])
+
     def test_other_stopped_statefulsets_fail(self):
         for name in ['db', 'redis', 'other-database']:
             resource = self.postgres_workload()
