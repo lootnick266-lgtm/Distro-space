@@ -30,7 +30,8 @@
         IDENTIFIED BY '{{ distro_symmetricds_mysql_password }}';
 
       GRANT SELECT, INSERT, UPDATE, DELETE,
-        CREATE, ALTER, DROP, INDEX, TRIGGER, REFERENCES
+        CREATE, ALTER, DROP, INDEX, TRIGGER, REFERENCES,
+        CREATE ROUTINE, ALTER ROUTINE, EXECUTE
         ON chatbot_support.*
         TO 'distro_sym'@'%';
   no_log: true
@@ -52,6 +53,7 @@
     stdin: |
       GRANT CREATE ON SCHEMA public TO distro_repl;
   no_log: true
+  diff: false
 
 - name: Create SymmetricDS engine Secret
   ansible.builtin.command:
