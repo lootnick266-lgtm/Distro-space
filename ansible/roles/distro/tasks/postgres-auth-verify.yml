@@ -16,7 +16,7 @@
         exit 42
       fi
 
-      if [ "$(printf '%s' "$PGPASSWORD" | wc -c)" -ne 64  ]; then
+      if [ "$(printf '%s' "$PGPASSWORD" | wc -c)" -ne 64 ]; then
         exit 43
       fi
 
@@ -273,7 +273,8 @@
           '--',
           'sh',
           '-ec',
-          'export PGPASSWORD="$POSTGRES_PASSWORD";
+          'export LC_ALL=C;
+          export PGPASSWORD="$POSTGRES_PASSWORD";
           export PGCONNECT_TIMEOUT=5;
           exec psql -X -w
           -h 127.0.0.1
@@ -283,15 +284,40 @@
         ]
       }}
     stdin: "{{ lookup('template', 'postgres-verify-roles.sql.j2') }}"
+    stdin_add_newline: true
   register: distro_postgres_privilege_result
   changed_when: false
-  failed_when: >-
-    distro_postgres_privilege_result.rc != 0
-    or
-    'ROLE_PRIVILEGES_OK'
-    not in distro_postgres_privilege_result.stdout
+  failed_when: false
   no_log: true
   diff: false
+
+- name: Report PostgreSQL privilege validation result
+  ansible.builtin.debug:
+    msg:
+      return_code: "{{ distro_postgres_privilege_result.rc | default(-1) }}"
+      marker_found: >-
+        {{
+          'ROLE_PRIVILEGES_OK'
+          in distro_postgres_privilege_result.stdout | default('')
+        }}
+      errors: >-
+        {{
+          distro_postgres_privilege_result.stderr_lines
+          | default([])
+          | select('match', '^(ERROR|FATAL|CONTEXT|psql: error):')
+          | list
+        }}
+
+- name: Require successful PostgreSQL privilege validation
+  ansible.builtin.assert:
+    that:
+      - distro_postgres_privilege_result.rc == 0
+      - "'ROLE_PRIVILEGES_OK' in distro_postgres_privilege_result.stdout"
+    fail_msg: >-
+      PostgreSQL role privilege validation failed.
+      Review the diagnostic report.
+    success_msg: >-
+      PostgreSQL role privileges validated successfully.
 
 - name: Report successful PostgreSQL security validation
   ansible.builtin.debug:
