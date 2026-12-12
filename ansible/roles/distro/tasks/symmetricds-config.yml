@@ -34,6 +34,9 @@
         CREATE ROUTINE, ALTER ROUTINE, EXECUTE
         ON chatbot_support.*
         TO 'distro_sym'@'%';
+
+      GRANT PROCESS ON *.*
+        TO 'distro_sym'@'%';
   no_log: true
   diff: false
 

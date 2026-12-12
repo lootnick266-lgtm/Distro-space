@@ -5,6 +5,13 @@ db.url=jdbc:mysql://db:3306/{{ distro_db_name }}?connectionTimeZone=UTC
 db.user={{ distro_symmetricds_mysql_user }}
 db.password={{ distro_symmetricds_mysql_password }}
 
+db.pool.type=hikari
+db.pool.initial.size=2
+db.pool.max.active=8
+db.pool.max.idle=8
+db.pool.min.idle=2
+db.pool.max.wait.millis=30000
+
 group.id=mysql
 external.id=001
 
@@ -16,5 +23,5 @@ auto.reload=false
 auto.config.database=true
 
 job.routing.period.time.ms=5000
-job.push.period.time.ms=5000
-job.pull.period.time.ms=5000
+job.push.period.time.ms=900000
+job.pull.period.time.ms=900000
