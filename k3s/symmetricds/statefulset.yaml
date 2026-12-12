@@ -66,6 +66,18 @@ spec:
             - name: symmetricds-data
               mountPath: /var/lib/symmetricds
 
+            - name: symmetricds-data
+              mountPath: /opt/symmetric-ds/security
+              subPath: security
+
+            - name: symmetricds-data
+              mountPath: /opt/symmetric-ds/logs
+              subPath: logs
+
+            - name: symmetricds-data
+              mountPath: /opt/symmetric-ds/tmp
+              subPath: tmp
+
             - name: symmetricds-tmp
               mountPath: /tmp
 
