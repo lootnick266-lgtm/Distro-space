@@ -1,5 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+
 namespace: distro-space
 
 resources:
@@ -21,4 +22,20 @@ patches:
         path: /spec/template/spec/imagePullSecrets
         value:
           - name: registry-credentials
+{% endif %}
+{% if distro_symmetricds_engines_enabled %}
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: symmetricds-engines
+          secret:
+            secretName: symmetricds-secret
+            defaultMode: 288
+
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: symmetricds-engines
+          mountPath: /opt/symmetric-ds/engines
+          readOnly: true
 {% endif %}

@@ -105,3 +105,9 @@ distro_symmetricds_remote_root: "{{ distro_remote_root }}/symmetricds"
 distro_symmetricds_storage_class: local-path-symmetricds
 
 distro_symmetricds_min_available_memory_mb: 1024
+
+# SymmetricDS database configuration.
+distro_symmetricds_engines_enabled: false
+
+distro_symmetricds_mysql_user: distro_sym
+distro_symmetricds_mysql_password: ""

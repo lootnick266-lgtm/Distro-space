@@ -15,3 +15,5 @@ distro_telegram_bot_token: ""
 distro_postgres_admin_password: ""
 distro_postgres_app_password: ""
 distro_postgres_replication_password: ""
+
+distro_symmetricds_mysql_password: ""

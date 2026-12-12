@@ -1,0 +1,20 @@
+engine.name=mysql
+
+db.driver=com.mysql.cj.jdbc.Driver
+db.url=jdbc:mysql://db:3306/{{ distro_db_name }}?connectionTimeZone=UTC
+db.user={{ distro_symmetricds_mysql_user }}
+db.password={{ distro_symmetricds_mysql_password }}
+
+group.id=mysql
+external.id=001
+
+registration.url=
+sync.url=http://127.0.0.1:31415/sync/mysql
+
+auto.registration=false
+auto.reload=false
+auto.config.database=true
+
+job.routing.period.time.ms=5000
+job.push.period.time.ms=5000
+job.pull.period.time.ms=5000

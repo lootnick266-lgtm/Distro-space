@@ -3,13 +3,16 @@
   ansible.builtin.assert:
     that:
       - distro_symmetricds_enabled is boolean
+      - distro_symmetricds_engines_enabled is boolean
       - distro_symmetricds_sync_enabled is boolean
       - not distro_symmetricds_sync_enabled
+      - not distro_symmetricds_engines_enabled or distro_symmetricds_enabled
       - distro_symmetricds_storage_class == 'local-path-symmetricds'
     fail_msg: >-
-      SymmetricDS synchronization cannot be activated yet.
-      Only infrastructure preparation is supported.
-
+      Invalid SymmetricDS deployment settings.
+      Database engine preparation is supported,
+      but synchronization cannot be activated yet.
+      
 - name: Prepare SymmetricDS infrastructure
   when:
     - distro_symmetricds_enabled
@@ -76,6 +79,10 @@
              if distro_symmetricds_existing.stdout | trim | length > 0
              else 'docker.io/jumpmind/symmetricds:3.18.5' }}
       when: not distro_build_images
+
+    - name: Configure SymmetricDS database engines
+      ansible.builtin.include_tasks: symmetricds-config.yml
+      when: distro_symmetricds_engines_enabled
 
     - name: Render SymmetricDS image overlay
       ansible.builtin.template:
