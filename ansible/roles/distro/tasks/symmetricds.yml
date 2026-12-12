@@ -12,7 +12,7 @@
       Invalid SymmetricDS deployment settings.
       Database engine preparation is supported,
       but synchronization cannot be activated yet.
-      
+
 - name: Prepare SymmetricDS infrastructure
   when:
     - distro_symmetricds_enabled
@@ -83,6 +83,15 @@
     - name: Configure SymmetricDS database engines
       ansible.builtin.include_tasks: symmetricds-config.yml
       when: distro_symmetricds_engines_enabled
+
+    - name: Preserve existing engine mount during regular deployments
+      ansible.builtin.set_fact:
+        distro_symmetricds_mount_engines: >-
+          {{ distro_symmetricds_engines_enabled or
+             (distro_symmetricds_existing.stdout | trim | length > 0 and
+              'symmetricds-engines' in
+              ((distro_symmetricds_existing.stdout | from_json).spec.template.spec.volumes
+               | default([]) | map(attribute='name') | list)) }}
 
     - name: Render SymmetricDS image overlay
       ansible.builtin.template:

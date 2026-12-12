@@ -23,7 +23,7 @@ patches:
         value:
           - name: registry-credentials
 {% endif %}
-{% if distro_symmetricds_engines_enabled %}
+{% if distro_symmetricds_mount_engines | default(distro_symmetricds_engines_enabled) %}
       - op: add
         path: /spec/template/spec/volumes/-
         value:

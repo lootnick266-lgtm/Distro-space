@@ -12,6 +12,7 @@ on:
           - prepare
           - start
           - resume
+          - symmetricds
 
 permissions:
   contents: read
@@ -58,6 +59,7 @@ jobs:
           POSTGRES_ADMIN_PASSWORD: ${{ secrets.POSTGRES_ADMIN_PASSWORD }}
           POSTGRES_APP_PASSWORD: ${{ secrets.POSTGRES_APP_PASSWORD }}
           POSTGRES_REPLICATION_PASSWORD: ${{ secrets.POSTGRES_REPLICATION_PASSWORD }}
+          SYMMETRICDS_MYSQL_PASSWORD: ${{ secrets.SYMMETRICDS_MYSQL_PASSWORD }}
           POSTGRES_OPERATION: ${{ inputs.operation }}
         run: |
           python3 - <<'PY'
@@ -91,7 +93,7 @@ jobs:
 
           operation = os.environ['POSTGRES_OPERATION']
 
-          if operation not in {'prepare', 'start', 'resume'}:
+          if operation not in {'prepare', 'start', 'resume', 'symmetricds'}:
               raise SystemExit('Invalid PostgreSQL operation.')
 
           password_names = [
@@ -100,8 +102,11 @@ jobs:
               'POSTGRES_REPLICATION_PASSWORD',
           ]
 
+          if operation == 'symmetricds':
+              password_names.append('SYMMETRICDS_MYSQL_PASSWORD')
+
           passwords = [
-              os.environ[name]
+              os.environ.get(name, '')
               for name in password_names
           ]
 
@@ -111,9 +116,9 @@ jobs:
                       name + ' must contain 64 hexadecimal characters.'
                   )
 
-          if len(set(passwords)) != 3:
+          if len(set(passwords)) != len(passwords):
               raise SystemExit(
-                  'PostgreSQL passwords must be different.'
+                  'Database passwords must be different.'
               )
 
           host = str(
@@ -230,6 +235,15 @@ jobs:
           if operation in {'start', 'resume'}:
               secrets['distro_postgres_start_mode'] = operation
 
+          if operation == 'symmetricds':
+              secrets.update(
+                  distro_symmetricds_enabled=True,
+                  distro_symmetricds_engines_enabled=True,
+                  distro_symmetricds_sync_enabled=False,
+                  distro_build_images=False,
+                  distro_symmetricds_mysql_password=os.environ['SYMMETRICDS_MYSQL_PASSWORD'],
+              )
+
           save(
               'postgres-secrets.yml',
               yaml.safe_dump(secrets)
@@ -247,6 +261,10 @@ jobs:
             --syntax-check
 
           ansible-playbook postgres-start.yml \
+            -i "$RUNNER_TEMP/distro-postgres/inventory.yml" \
+            --syntax-check
+
+          ansible-playbook symmetricds.yml \
             -i "$RUNNER_TEMP/distro-postgres/inventory.yml" \
             --syntax-check
 
@@ -278,6 +296,14 @@ jobs:
         working-directory: ansible
         run: |
           ansible-playbook postgres-start.yml \
+            -i "$RUNNER_TEMP/distro-postgres/inventory.yml" \
+            -e "@$RUNNER_TEMP/distro-postgres/postgres-secrets.yml"
+
+      - name: Activate SymmetricDS engines
+        if: inputs.operation == 'symmetricds'
+        working-directory: ansible
+        run: |
+          ansible-playbook symmetricds.yml \
             -i "$RUNNER_TEMP/distro-postgres/inventory.yml" \
             -e "@$RUNNER_TEMP/distro-postgres/postgres-secrets.yml"
 
