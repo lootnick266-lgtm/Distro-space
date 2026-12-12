@@ -8,9 +8,9 @@
       - distro_symmetricds_storage_class == 'local-path-symmetricds'
     fail_msg: >-
       SymmetricDS synchronization cannot be activated yet.
-      Only isolated infrastructure preparation is supported.
+      Only infrastructure preparation is supported.
 
-- name: Prepare isolated SymmetricDS infrastructure
+- name: Prepare SymmetricDS infrastructure
   when:
     - distro_symmetricds_enabled
     - not ansible_check_mode
@@ -43,20 +43,6 @@
           }}
       register: distro_symmetricds_existing
       changed_when: false
-
-    - name: Refuse to overwrite an active SymmetricDS instance
-      ansible.builtin.assert:
-        that:
-          - >-
-            (distro_symmetricds_existing.stdout | from_json)
-            .spec.replicas | int == 0
-          - >-
-            (distro_symmetricds_existing.stdout | from_json)
-            .status.replicas | default(0) | int == 0
-        fail_msg: >-
-          An active SymmetricDS instance already exists.
-          Automatic infrastructure preparation will not stop it.
-      when: distro_symmetricds_existing.stdout | trim | length > 0
 
     - name: Create SymmetricDS manifest directory
       ansible.builtin.file:
@@ -113,7 +99,7 @@
           }}
       changed_when: false
 
-    - name: Apply isolated SymmetricDS infrastructure
+    - name: Apply SymmetricDS infrastructure
       ansible.builtin.command:
         argv: >-
           {{
@@ -177,15 +163,12 @@
       register: distro_symmetricds_statefulset
       changed_when: false
 
-    - name: Verify SymmetricDS remains stopped
+    - name: Verify SymmetricDS deployment and storage retention
       ansible.builtin.assert:
         that:
           - >-
             (distro_symmetricds_statefulset.stdout | from_json)
-            .spec.replicas | int == 0
-          - >-
-            (distro_symmetricds_statefulset.stdout | from_json)
-            .status.replicas | default(0) | int == 0
+            .spec.replicas | int == 1
           - >-
             (distro_symmetricds_statefulset.stdout | from_json)
             .spec.persistentVolumeClaimRetentionPolicy.whenDeleted
@@ -194,12 +177,61 @@
             (distro_symmetricds_statefulset.stdout | from_json)
             .spec.persistentVolumeClaimRetentionPolicy.whenScaled
             == 'Retain'
+          - >-
+            (distro_symmetricds_statefulset.stdout | from_json)
+            .spec.template.spec.containers[0].image
+            == distro_symmetricds_image
+
+    - name: Wait for SymmetricDS rollout
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            [
+              '-n',
+              'distro-space',
+              'rollout',
+              'status',
+              'statefulset/symmetricds',
+              '--timeout=300s'
+            ]
+          }}
+      changed_when: false
+
+    - name: Read ready SymmetricDS StatefulSet
+      ansible.builtin.command:
+        argv: >-
+          {{
+            distro_kubectl +
+            [
+              '-n',
+              'distro-space',
+              'get',
+              'statefulset',
+              'symmetricds',
+              '-o',
+              'json'
+            ]
+          }}
+      register: distro_symmetricds_ready
+      changed_when: false
+
+    - name: Verify SymmetricDS replica is ready
+      ansible.builtin.assert:
+        that:
+          - >-
+            (distro_symmetricds_ready.stdout | from_json)
+            .status.readyReplicas | default(0) | int == 1
+          - >-
+            (distro_symmetricds_ready.stdout | from_json)
+            .status.replicas | default(0) | int == 1
 
     - name: Report SymmetricDS infrastructure preparation
       ansible.builtin.debug:
         msg:
           - "SYMMETRICDS_INFRASTRUCTURE=OK"
           - "SYMMETRICDS_STORAGE=OK"
-          - "SYMMETRICDS_REPLICAS=0"
+          - "SYMMETRICDS_REPLICAS=1"
+          - "SYMMETRICDS_READY=1"
           - "SYMMETRICDS_SYNC=DISABLED"
           - "SYMMETRICDS_IMAGE={{ distro_symmetricds_image }}"
