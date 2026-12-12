@@ -261,30 +261,29 @@
 - name: Verify PostgreSQL role privileges
   ansible.builtin.command:
     expand_argument_vars: false
-    argv: >-
-      {{
-        distro_kubectl +
-        [
-          '-n',
-          'distro-space',
-          'exec',
-          '-i',
-          'postgres-0',
-          '--',
-          'sh',
-          '-ec',
-          'export LC_ALL=C;
-          export PGPASSWORD="$POSTGRES_PASSWORD";
-          export PGCONNECT_TIMEOUT=5;
-          exec psql -X -w
-          -h 127.0.0.1
-          -U "$POSTGRES_USER"
-          -d "$POSTGRES_DB"
-          -v ON_ERROR_STOP=1'
-        ]
-      }}
+    argv: "{{ distro_kubectl + distro_postgres_privilege_argv }}"
     stdin: "{{ lookup('template', 'postgres-verify-roles.sql.j2') }}"
     stdin_add_newline: true
+  vars:
+    distro_postgres_privilege_argv:
+      - -n
+      - distro-space
+      - exec
+      - -i
+      - postgres-0
+      - --
+      - sh
+      - -ec
+      - |
+        export LC_ALL=C
+        export PGPASSWORD="$POSTGRES_PASSWORD"
+        export PGCONNECT_TIMEOUT=5
+
+        exec psql -X -w \
+          -h 127.0.0.1 \
+          -U distro_pg_admin \
+          -d chatbot_support \
+          -v ON_ERROR_STOP=1
   register: distro_postgres_privilege_result
   changed_when: false
   failed_when: false
