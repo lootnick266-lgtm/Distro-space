@@ -34,6 +34,54 @@ spec:
         seccompProfile:
           type: RuntimeDefault
 
+      initContainers:
+        - name: prepare-conf
+
+          image: docker.io/jumpmind/symmetricds:3.18.5
+          imagePullPolicy: IfNotPresent
+
+          command:
+            - /bin/sh
+            - -ec
+
+          args:
+            - |
+              umask 027
+              mkdir -p /var/lib/symmetricds/conf
+
+              for file in /opt/symmetric-ds/conf/*; do
+                [ -f "$file" ] || continue
+                target="/var/lib/symmetricds/conf/${file##*/}"
+
+                if [ ! -e "$target" ]; then
+                  cp "$file" "$target"
+                fi
+              done
+
+              test -w /var/lib/symmetricds/conf
+              echo "SYMMETRICDS_CONF=READY"
+
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+
+            limits:
+              cpu: 100m
+              memory: 64Mi
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+
+            capabilities:
+              drop:
+                - ALL
+
+          volumeMounts:
+            - name: symmetricds-data
+              mountPath: /var/lib/symmetricds
+
       containers:
         - name: symmetricds
 
@@ -65,6 +113,10 @@ spec:
           volumeMounts:
             - name: symmetricds-data
               mountPath: /var/lib/symmetricds
+
+            - name: symmetricds-data
+              mountPath: /opt/symmetric-ds/conf
+              subPath: conf
 
             - name: symmetricds-data
               mountPath: /opt/symmetric-ds/security

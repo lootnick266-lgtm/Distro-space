@@ -17,6 +17,10 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/image
         value: {{ distro_symmetricds_image | to_json }}
+
+      - op: replace
+        path: /spec/template/spec/initContainers/0/image
+        value: {{ distro_symmetricds_image | to_json }}
 {% if distro_symmetricds_image.startswith(distro_registry_server + '/') %}
       - op: add
         path: /spec/template/spec/imagePullSecrets
