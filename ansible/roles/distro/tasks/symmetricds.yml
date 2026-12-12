@@ -74,11 +74,30 @@
         group: root
         mode: '0600'
       loop:
-        - kustomization.yaml
         - storageclass.yaml
         - service.yaml
         - statefulset.yaml
         - networkpolicy.yaml
+
+    - name: Build and publish the SymmetricDS image
+      ansible.builtin.include_tasks: symmetricds-image.yml
+      when: distro_build_images
+
+    - name: Preserve the existing image when image builds are disabled
+      ansible.builtin.set_fact:
+        distro_symmetricds_image: >-
+          {{ (distro_symmetricds_existing.stdout | from_json).spec.template.spec.containers[0].image
+             if distro_symmetricds_existing.stdout | trim | length > 0
+             else 'docker.io/jumpmind/symmetricds:3.18.5' }}
+      when: not distro_build_images
+
+    - name: Render SymmetricDS image overlay
+      ansible.builtin.template:
+        src: symmetricds-kustomization.yaml.j2
+        dest: "{{ distro_symmetricds_remote_root }}/kustomization.yaml"
+        owner: root
+        group: root
+        mode: '0600'
 
     - name: Validate SymmetricDS manifests against Kubernetes
       ansible.builtin.command:
@@ -183,3 +202,4 @@
           - "SYMMETRICDS_STORAGE=OK"
           - "SYMMETRICDS_REPLICAS=0"
           - "SYMMETRICDS_SYNC=DISABLED"
+          - "SYMMETRICDS_IMAGE={{ distro_symmetricds_image }}"
