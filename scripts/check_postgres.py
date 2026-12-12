@@ -96,13 +96,14 @@ def command(args, *, data=None, timeout=30, required=True):
 
 
 class PostgresProbe:
-    def __init__(self, image, expected_major=17):
+    def __init__(self, image, expected_major=17, required=False):
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./:@-]*', image):
             raise PostgresCheckError('Invalid PostgreSQL image reference.')
         if not 10 <= expected_major <= 99:
             raise PostgresCheckError('Invalid expected PostgreSQL major version.')
         self.image = image
         self.expected_major = expected_major
+        self.required = required
         self.token = uuid.uuid4().hex
         self.name = 'distro-pg-check-' + self.token
         self.volume = self.name + '-data'
@@ -155,10 +156,27 @@ class PostgresProbe:
             raise PostgresCheckError('Cleanup failed for temporary test resources: ' + ', '.join(errors))
 
     def exercise(self):
-        inspected = self.docker('image', 'inspect', '--format', '{{.Id}}', self.image, required=False)
+        # Developer workstations/VMs are not required to have Docker or PostgreSQL.
+        # GitHub Actions sets GITHUB_ACTIONS=true and must run this integration check.
+        try:
+            inspected = self.docker(
+                'image', 'inspect', '--format', '{{.Id}}', self.image, required=False
+            )
+        except PostgresCheckError:
+            if self.required:
+                raise
+            print('  SKIP PostgreSQL: Docker is unavailable locally.', flush=True)
+            return False
+
         resolved = inspected.stdout.strip()
         if inspected.returncode or not re.fullmatch(r'sha256:[a-f0-9]{64}', resolved):
-            raise PostgresCheckError('Cannot resolve a local PostgreSQL image; pull the pinned image first.')
+            if self.required:
+                raise PostgresCheckError(
+                    'Cannot resolve the required PostgreSQL image; the CI image preparation step must pull it.'
+                )
+            print('  SKIP PostgreSQL: local PostgreSQL image is not present.', flush=True)
+            return False
+
         print('  PostgreSQL image ID: ' + resolved, flush=True)
         try:
             self.docker('volume', 'create', '--label', f'{LABEL}={self.token}', self.volume)
@@ -212,17 +230,28 @@ class PostgresProbe:
             print('  PASS custom-format dump, restore and identity sequence', flush=True)
         finally:
             self.cleanup()
+        return True
 
 
 def run_checks(image=None, expected_major=17):
-    probe = PostgresProbe(image or os.environ.get('POSTGRES_CHECK_IMAGE', DEFAULT_IMAGE), expected_major)
+    required_value = os.environ.get('POSTGRES_CHECK_REQUIRED')
+    required = (
+        required_value.strip().lower() in {'1', 'true', 'yes', 'on'}
+        if required_value is not None
+        else os.environ.get('GITHUB_ACTIONS', '').strip().lower() == 'true'
+    )
+    probe = PostgresProbe(
+        image or os.environ.get('POSTGRES_CHECK_IMAGE', DEFAULT_IMAGE),
+        expected_major,
+        required=required,
+    )
     previous = {}
     def interrupted(signum, frame):
         raise PostgresCheckError('PostgreSQL check interrupted; cleaning temporary resources.')
     for signum in (signal.SIGINT, signal.SIGTERM):
         previous[signum] = signal.signal(signum, interrupted)
     try:
-        probe.exercise()
+        return probe.exercise()
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
@@ -234,11 +263,14 @@ def main(argv=None):
     parser.add_argument('--expected-major', type=int, default=17)
     args = parser.parse_args(argv)
     try:
-        run_checks(args.image, args.expected_major)
+        run_result = run_checks(args.image, args.expected_major)
     except PostgresCheckError as exc:
         print('FAIL PostgreSQL: ' + str(exc), file=sys.stderr)
         return 1
-    print('PASS PostgreSQL foundations; no application database was contacted.')
+    if run_result:
+        print('PASS PostgreSQL foundations; no application database was contacted.')
+    else:
+        print('SKIP PostgreSQL foundations; local Docker/image is not configured.')
     return 0
 
 
